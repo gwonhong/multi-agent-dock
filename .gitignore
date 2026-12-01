@@ -1,0 +1,32 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+*.user
+*.suo
+.vs/
+.vscode/
+*.binlog
+TestResults/
+
+# Local settings, logs, secrets — never commit (public repository)
+*.log
+*.jsonl
+logs/
+*.db
+*.db-wal
+*.db-shm
+token.txt
+*.token
+.env
+.env.*
+appsettings.Local.json
+launchSettings.json
+.agent-dock/
+.claude/settings.local.json
+
+# Experiment scratch
+scratch/
+spike/**/config.json
+spike/**/requests.jsonl

@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentDock.App/AgentDock.App.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/AgentDock.Core/AgentDock.Core.csproj" />
+    <Project Path="src/AgentDock.Gateway/AgentDock.Gateway.csproj" />
+    <Project Path="src/AgentDock/AgentDock.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AgentDock.Tests/AgentDock.Tests.csproj" />
+  </Folder>
+</Solution>

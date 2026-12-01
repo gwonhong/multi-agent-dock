@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- No console window: this is the .lnk target and the gateway host. -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>AgentDock</AssemblyName>
+    <RootNamespace>AgentDock.Host</RootNamespace>
+    <ApplicationIcon>..\..\assets\agentdock.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentDock.Core\AgentDock.Core.csproj" />
+    <ProjectReference Include="..\AgentDock.Gateway\AgentDock.Gateway.csproj" />
+  </ItemGroup>
+
+</Project>
