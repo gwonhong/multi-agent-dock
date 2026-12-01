@@ -10,7 +10,7 @@
 - **확정된 설계**: 1절(아키텍처), 2절(`~/.agent-dock` + SQLite, 실행 흐름, 3P 프로필, 바로가기·아이콘), 3절(맵핑·게이트웨이), 4.2절(`.claude` 세 모드와 플러그인 경로 정규화), 5절(GUI), 6절 Phase 1(범위와 완료 기준). 0·8절은 근거가 된 실측 기록이다.
 - **폐기된 안**: 워크스페이스 폴더 자기 완결(`workspace.json`/가져오기), 세션 그룹, `.claude` 조합 ④. 본문에 "채택하지 않음"으로 표시돼 있다.
 - **참고 코드**: `spike/mock-gateway/server.mjs`(모의 게이트웨이: `/ws/<id>` 라우팅, 토큰, 맵핑, SSE, `/api/hello`)와 `spike/ws.ps1`(Desktop 3P 실행 절차: `LOCALAPPDATA` 재지정, `Microsoft`·`vm_bundles` 정션, configLibrary 작성, env 주입). `ws.ps1`은 결정 이전 폴더 구조라서 **절차만 참고**한다.
-- **이 PC의 현재 상태**: 실제 `%LOCALAPPDATA%\Claude-3p\vm_bundles`에 Cowork VM 이미지(약 8.7GB)가 있다. 앱의 공용 VM 캐시로 그대로 쓰면 된다. `~/.agent-dock`은 아직 없다. 프로젝트 폴더는 git 저장소가 아니다.
+- **이 PC의 현재 상태**: 실제 `%LOCALAPPDATA%\Claude-3p\vm_bundles`에 Cowork VM 이미지(약 8.7GB)가 있다. 앱의 공용 VM 캐시로 그대로 쓰면 된다. `~/.agent-dock`은 아직 없다. 프로젝트 폴더는 git 저장소이고 **공개** 저장소 `github.com/gwonhong/multi-agent-dock`에 올라가 있다(첫 커밋 `b0e0aa9`). 그래서 토큰, API 키, `~/.agent-dock`의 내용, 실험 로그는 커밋하지 않는다. 솔루션을 만들 때 `.gitignore`(`bin/`, `obj/`, `*.user`, `.vs/`, 로컬 설정·로그)부터 추가한다.
 - **실험 환경 (2026-12-02 기준, 재사용 가능)**:
   | 대상 | 상태 | 위치·접속 |
   |---|---|---|
