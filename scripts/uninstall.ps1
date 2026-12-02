@@ -17,4 +17,5 @@ Get-Process -Name 'AgentDock', 'AgentDock.App' -ErrorAction SilentlyContinue |
 if (Test-Path $Destination) { Remove-Item -Recurse -Force $Destination }
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'AgentDock.lnk'
 if (Test-Path $lnk) { Remove-Item -Force $lnk }
+Remove-Item -Recurse -Force 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentDock' -ErrorAction SilentlyContinue
 Write-Host "removed $Destination (data in ~/.agent-dock kept)"

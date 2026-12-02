@@ -44,10 +44,11 @@ internal static class Ui
         return await d.ShowAsync() == ContentDialogResult.Primary;
     }
 
-    public static string ModeText(Core.ClaudeMode m) => m switch
+    /// <summary>Advanced-setting label; null for the default (.claude isolated, extensions shared) so lists stay quiet.</summary>
+    public static string? ModeText(Core.ClaudeMode m) => m switch
     {
-        Core.ClaudeMode.User => "~/.claude 그대로",
-        Core.ClaudeMode.Isolated => "세션 격리 + 확장 공유",
-        _ => "완전 격리",
+        Core.ClaudeMode.User => ".claude 격리 안 함",
+        Core.ClaudeMode.Isolated => null,
+        _ => ".claude 완전 격리",
     };
 }

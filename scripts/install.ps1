@@ -37,16 +37,9 @@ finally {
   Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
 }
 
-# Start menu entry for the app itself (workspace shortcuts are created by the app).
-$programs = [Environment]::GetFolderPath('Programs')
-$lnk = Join-Path $programs 'AgentDock.lnk'
-$shell = New-Object -ComObject WScript.Shell
-$s = $shell.CreateShortcut($lnk)
-$s.TargetPath = Join-Path $Destination 'AgentDock.App.exe'
-$s.WorkingDirectory = $Destination
-$s.IconLocation = (Join-Path $Destination 'AgentDock.App.exe') + ',0'
-$s.Description = 'AgentDock — Claude Desktop 3P workspaces'
-$s.Save()
+# Start menu entry for the app + "Apps & features" entry (same as the setup exe; workspace shortcuts are created by the app).
+$p = Start-Process -FilePath (Join-Path $Destination 'AgentDock.exe') -ArgumentList 'register' -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "AgentDock.exe register failed ($($p.ExitCode))" }
 
 Write-Host "installed to $Destination"
 

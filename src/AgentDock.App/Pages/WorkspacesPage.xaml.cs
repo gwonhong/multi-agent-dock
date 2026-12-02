@@ -93,7 +93,7 @@ public sealed partial class WorkspacesPage : Page
         var providerText = provider is null ? "프로바이더 없음"
             : provider.ApiKeyUnreadable ? $"{provider.Name} (API 키를 다시 입력해야 합니다)"
             : provider.Name;
-        item.ProviderLine = $"{providerText} · .claude: {Ui.ModeText(w.ClaudeMode)} · id {w.Id}";
+        item.ProviderLine = string.Join(" · ", new[] { providerText, Ui.ModeText(w.ClaudeMode), $"id {w.Id}" }.Where(s => s is not null));
         item.MappingLine = string.Join("   ", new[] { Tier.Haiku, Tier.Sonnet, Tier.Opus }.Select(t =>
             ModelMapper.Label(w.Mappings, t) + (w.Slot(t).Supports1M ? " (1M)" : "")));
         item.RestartVisibility = w.RestartPending ? Visibility.Visible : Visibility.Collapsed;
@@ -220,7 +220,7 @@ public sealed partial class WorkspacesPage : Page
         var size = await Task.Run(() => Svc.WorkspaceSize(w.Id));
         var shortcuts = await Task.Run(() => Shortcuts.FindForWorkspace(w.Id).Count);
         var mode = w.ClaudeMode == ClaudeMode.User
-            ? "\n.claude 모드 ①이라 Code 탭 대화 기록은 ~/.claude에 남습니다."
+            ? "\n.claude를 격리하지 않은 워크스페이스라 Code 탭 대화 기록은 ~/.claude에 남습니다. Chat·Cowork 대화는 함께 지워집니다."
             : "\n이 워크스페이스의 Code 탭 대화 기록(claude\\projects)과 Cowork 세션도 함께 지워집니다.";
         var ok = await Ui.ConfirmAsync(XamlRoot, $"'{w.Name}' 삭제",
             $"다음을 지웁니다. 되돌릴 수 없습니다.\n\n• DB의 워크스페이스·맵핑\n• 폴더 {dir} ({SafeTree.FormatSize(size)}, 공유 VM·~/.claude 정션 대상은 건드리지 않음)\n• 바로가기 {shortcuts}개와 아이콘{mode}",

@@ -25,7 +25,7 @@ public sealed partial class WorkspaceEditorPage : Page
     private string _color = IconFactory.Palette[0];
     private bool _badgeTextTouched;
     private StackPanel[] _steps = [];
-    private static readonly string[] StepNames = ["이름·아이콘", "프로바이더", "모델 맵핑", ".claude 모드·실행 환경", "바로가기"];
+    private static readonly string[] StepNames = ["이름·아이콘", "프로바이더", "모델 맵핑", "실행 환경", "바로가기"];
 
     public WorkspaceEditorPage()
     {
@@ -89,6 +89,8 @@ public sealed partial class WorkspaceEditorPage : Page
         AliasOpus.Text = _ws.Slot(Tier.Opus).Alias;
 
         ModeBox.SelectedIndex = (int)_ws.ClaudeMode;
+        // Advanced settings stay folded unless this workspace already uses something other than the defaults.
+        AdvancedExpander.IsExpanded = _ws.ClaudeMode != ClaudeMode.Isolated;
         SeedBox.SelectedIndex = _ws.SettingsSeed == SettingsSeed.Copy ? 0 : 1;
         MdBox.SelectedIndex = _ws.ClaudeMdMode switch { ClaudeMdMode.Reference => 0, ClaudeMdMode.Copy => 1, _ => 2 };
         EnvBox.Text = string.Join("\r", _ws.Env.Select(kv => $"{kv.Key}={kv.Value}"));

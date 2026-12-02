@@ -15,6 +15,8 @@ namespace AgentDock.Host;
 ///   serve              run the gateway (single instance per user)
 ///   stop               ask a running gateway to exit
 ///   status             print gateway status (when started from a terminal)
+///   register           Start menu + "Apps &amp; features" entry (run by the installer)
+///   uninstall [--quiet] remove the program, keep ~/.agent-dock
 /// </summary>
 internal static class Program
 {
@@ -35,6 +37,8 @@ internal static class Program
                 "serve" => Serve(paths),
                 "stop" => Print(GatewayPipe.Send("stop") is null ? "gateway not running" : "stopping"),
                 "status" => Print(GatewayPipe.Send("status") ?? "gateway not running"),
+                "register" => Installation.Register(),
+                "uninstall" => Installation.Uninstall(paths, quiet: args.Any(a => a.Equals("--quiet", StringComparison.OrdinalIgnoreCase))),
                 // dev helper: AgentDock.exe make-icon <#rrggbb> <text> <out.ico>
                 "make-icon" when args.Length == 4 => MakeIcon(args[1], args[2], args[3]),
                 _ => Usage(),
@@ -203,4 +207,8 @@ internal static class Native
         MessageBoxW(IntPtr.Zero, text, caption, error ? 0x10u : 0x40u);
 
     public static void AttachParentConsole() => AttachConsole(-1);
+
+    /// <summary>Yes/No question; true on Yes.</summary>
+    public static bool Confirm(string caption, string text) =>
+        MessageBoxW(IntPtr.Zero, text, caption, 0x04u | 0x20u) == 6; // MB_YESNO | MB_ICONQUESTION → IDYES
 }

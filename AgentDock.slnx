@@ -6,6 +6,7 @@
     <Project Path="src/AgentDock.Core/AgentDock.Core.csproj" />
     <Project Path="src/AgentDock.Gateway/AgentDock.Gateway.csproj" />
     <Project Path="src/AgentDock/AgentDock.csproj" />
+    <Project Path="src/AgentDock.Setup/AgentDock.Setup.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AgentDock.Tests/AgentDock.Tests.csproj" />

@@ -106,49 +106,53 @@
                     </Expander>
                 </StackPanel>
 
-                <!-- ④ .claude 모드 + 실행 환경 -->
+                <!-- ④ 실행 환경 (+ 고급 설정: .claude 격리) -->
                 <StackPanel x:Name="StepClaude" Spacing="10">
-                    <TextBlock Text=".claude 모드" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Code 탭에만 영향을 줍니다. Claude(Cowork) 모드 세션은 항상 워크스페이스 폴더에 따로 저장됩니다. Desktop 사이드바의 Code 세션 목록은 모드와 상관없이 워크스페이스별입니다." />
-                    <RadioButtons x:Name="ModeBox" SelectionChanged="ModeBox_SelectionChanged">
-                        <RadioButton Tag="user">
-                            <StackPanel>
-                                <TextBlock Text="① ~/.claude 그대로" />
-                                <TextBlock Style="{StaticResource Hint}" Text="기본 인스턴스와 같은 ~/.claude를 씁니다. 대화 본문이 ~/.claude\projects에 쌓여 CLI claude --resume으로 이어볼 수 있습니다. ~/.claude\settings.json의 env가 새어 들어올 수 있어 모델 env는 런처가 항상 덮어씁니다." />
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton Tag="isolated">
-                            <StackPanel>
-                                <TextBlock Text="② 세션 격리 + 플러그인·스킬 공유 (기본)" />
-                                <TextBlock Style="{StaticResource Hint}" Text="세션·설정은 워크스페이스 전용, plugins/skills/commands/agents/output-styles/workflows/routines는 ~/.claude와 공유합니다. ~/.claude의 enabledPlugins를 실행할 때마다 병합합니다. 여기서 플러그인을 설치·삭제하면 기본 인스턴스에도 반영되니, 공유 플러그인은 기본 인스턴스에서 관리하는 것을 권장합니다." />
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton Tag="isolated-all">
-                            <StackPanel>
-                                <TextBlock Text="③ 완전 격리" />
-                                <TextBlock Style="{StaticResource Hint}" Text="워크스페이스 전용 .claude, 링크 없음." />
-                            </StackPanel>
-                        </RadioButton>
-                    </RadioButtons>
-                    <StackPanel x:Name="SeedPanel" Orientation="Horizontal" Spacing="12">
-                        <ComboBox x:Name="SeedBox" Header="settings.json 초기값" Width="240">
-                            <ComboBoxItem Content="~/.claude에서 1회 복사" Tag="copy" />
-                            <ComboBoxItem Content="새로 시작" Tag="empty" />
-                        </ComboBox>
-                        <ComboBox x:Name="MdBox" Header="CLAUDE.md" Width="300">
-                            <ComboBoxItem Content="참조 (~/.claude/CLAUDE.md를 실행마다 반영)" Tag="reference" />
-                            <ComboBoxItem Content="1회 복사" Tag="copy" />
-                            <ComboBoxItem Content="없음" Tag="none" />
-                        </ComboBox>
-                    </StackPanel>
-                    <TextBlock x:Name="SeedHint" Style="{StaticResource Hint}" Text="초기값은 워크스페이스 .claude에 파일이 없을 때 한 번만 적용합니다. ANTHROPIC_* env는 복사하지 않습니다." />
-
                     <TextBlock Text="실행 환경" Style="{StaticResource SectionTitle}" />
                     <TextBox x:Name="EnvBox" Header="환경 변수 (한 줄에 하나, KEY=VALUE)" AcceptsReturn="True" Height="96" FontFamily="Consolas"
                              PlaceholderText="HTTPS_PROXY=http://127.0.0.1:8080" />
                     <TextBlock Style="{StaticResource Hint}" Text="LOCALAPPDATA, CLAUDE_CONFIG_DIR, CLAUDE_CODE_PLUGIN_CACHE_DIR, ANTHROPIC_*는 AgentDock이 관리하므로 쓸 수 없습니다." />
                     <TextBox x:Name="EgressBox" Header="Cowork VM 허용 호스트 (쉼표로 구분)" PlaceholderText="127.0.0.1, localhost" />
                     <TextBlock Style="{StaticResource Hint}" Text="형식: *, localhost, host[:port], *.host[:port]. 잘못된 값이 있으면 Desktop이 '구성을 확인해야 할 수 있습니다' 배너를 띄웁니다." />
+
+                    <Expander x:Name="AdvancedExpander" Header="고급 설정" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,8,0,0">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text=".claude 격리" Style="{StaticResource SectionTitle}" Margin="0" />
+                            <TextBlock Style="{StaticResource Hint}" Text="Code 탭이 쓰는 .claude 폴더(대화 기록·메모리·설정·플러그인)를 이 워크스페이스 전용으로 둘지 정합니다. Chat·Cowork 대화와 Desktop 사이드바의 세션 목록은 이 설정과 상관없이 항상 워크스페이스마다 따로 저장되고, 공식 구독 Desktop과는 공유되지 않습니다." />
+                            <RadioButtons x:Name="ModeBox" SelectionChanged="ModeBox_SelectionChanged">
+                                <RadioButton Tag="user">
+                                    <StackPanel>
+                                        <TextBlock Text="격리 안 함 (~/.claude 그대로)" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="기본 Desktop·CLI와 같은 ~/.claude를 씁니다. 설정·플러그인·메모리를 공유하고, Code 탭 대화 본문은 ~/.claude\projects에 쌓여 CLI claude --resume으로 이어볼 수 있습니다(다른 Desktop 사이드바에는 나타나지 않습니다). ~/.claude\settings.json의 env가 새어 들어올 수 있어 모델 env는 런처가 항상 덮어씁니다." />
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton Tag="isolated">
+                                    <StackPanel>
+                                        <TextBlock Text=".claude 격리, 플러그인·스킬은 공유 (기본)" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="대화 기록·메모리·settings.json·.claude.json은 이 워크스페이스 전용입니다. plugins/skills/commands/agents/output-styles/workflows/routines는 ~/.claude와 공유하고, ~/.claude의 enabledPlugins를 실행할 때마다 병합합니다. 여기서 플러그인을 설치·삭제하면 기본 Desktop에도 반영되니, 공유 플러그인은 기본 Desktop에서 관리하는 것을 권장합니다." />
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton Tag="isolated-all">
+                                    <StackPanel>
+                                        <TextBlock Text=".claude 완전 격리" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="플러그인·스킬까지 모두 이 워크스페이스 전용입니다. ~/.claude와 링크하지 않습니다." />
+                                    </StackPanel>
+                                </RadioButton>
+                            </RadioButtons>
+                            <StackPanel x:Name="SeedPanel" Orientation="Horizontal" Spacing="12">
+                                <ComboBox x:Name="SeedBox" Header="settings.json 초기값" Width="240">
+                                    <ComboBoxItem Content="~/.claude에서 1회 복사" Tag="copy" />
+                                    <ComboBoxItem Content="새로 시작" Tag="empty" />
+                                </ComboBox>
+                                <ComboBox x:Name="MdBox" Header="CLAUDE.md" Width="300">
+                                    <ComboBoxItem Content="참조 (~/.claude/CLAUDE.md를 실행마다 반영)" Tag="reference" />
+                                    <ComboBoxItem Content="1회 복사" Tag="copy" />
+                                    <ComboBoxItem Content="없음" Tag="none" />
+                                </ComboBox>
+                            </StackPanel>
+                            <TextBlock x:Name="SeedHint" Style="{StaticResource Hint}" Text="초기값은 워크스페이스 .claude에 파일이 없을 때 한 번만 적용합니다. ANTHROPIC_* env는 복사하지 않습니다." />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
 
                 <!-- ⑤ 바로가기 -->
