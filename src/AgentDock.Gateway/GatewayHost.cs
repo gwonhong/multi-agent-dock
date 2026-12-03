@@ -43,6 +43,9 @@ public sealed class GatewayHost : IAsyncDisposable
 
     public int Port { get; }
 
+    /// <summary>Workspaces with a running Desktop, as of the last idle check (every 20 s).</summary>
+    public IReadOnlyCollection<string> RunningWorkspaces => _running;
+
     public async Task RunAsync()
     {
         _app = GatewayServer.Build(new GatewayOptions { Port = Port, Config = _config, Log = _log });

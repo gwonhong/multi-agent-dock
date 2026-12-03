@@ -46,8 +46,10 @@ internal static class Program
         }
         catch (Exception e)
         {
-            _log.Write("fatal: " + e);
-            if (cmd != "serve") Native.Message("AgentDock", e.Message, error: true);
+            _log.Write($"fatal ({cmd ?? "no command"}): " + e);
+            // serve has no user in front of it; stop/status are run by scripts and the installer, which read the exit code.
+            if (cmd is not ("serve" or "stop" or "status"))
+                Native.Message("AgentDock", string.IsNullOrWhiteSpace(e.Message) ? e.ToString() : e.Message, error: true);
             return 1;
         }
     }
@@ -70,11 +72,31 @@ internal static class Program
         return 0;
     }
 
+    /// <summary>
+    /// Console output for stop/status when run from a terminal. A WinExe usually has no console at all, so a failure
+    /// here (no parent console, or System.Console itself failing to load) is logged and otherwise ignored:
+    /// the command has already done its work.
+    /// </summary>
     private static int Print(string text)
+    {
+        try
+        {
+            WriteToParentConsole(text);
+        }
+        catch (Exception e)
+        {
+            _log.Write($"console output failed ({text}): " + e);
+        }
+        return 0;
+    }
+
+    // Separate method: System.Console is loaded when this is JIT-compiled, so a missing System.Console.dll
+    // throws at the call site in Print, where it is caught.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void WriteToParentConsole(string text)
     {
         Native.AttachParentConsole();
         Console.WriteLine(text);
-        return 0;
     }
 
     // ---------------- launch ----------------
@@ -156,6 +178,20 @@ internal static class Program
         }
         new AgentDockDb(paths).Migrate();
         var host = new GatewayHost(paths, diagnostics: _log.Write);
+        using var tray = TrayIcon.TryStart(new TrayIcon.Actions(
+            Status: () =>
+            {
+                var n = host.RunningWorkspaces.Count;
+                return [$"게이트웨이 실행 중 · 포트 {host.Port}", n == 0 ? "실행 중인 워크스페이스 없음" : $"실행 중인 워크스페이스 {n}개"];
+            },
+            OpenApp: OpenApp,
+            OpenLogs: () => Process.Start(new ProcessStartInfo(paths.LogsDir) { UseShellExecute = true })?.Dispose(),
+            RunningWorkspaces: () => host.RunningWorkspaces.Count,
+            StopGateway: () =>
+            {
+                _log.Write("serve: stopped from the tray icon");
+                host.Stop();
+            }), _log.Write);
         try
         {
             host.RunAsync().GetAwaiter().GetResult();
@@ -170,6 +206,17 @@ internal static class Program
             host.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         return 0;
+    }
+
+    private static void OpenApp()
+    {
+        var app = Path.Combine(AppContext.BaseDirectory, "AgentDock.App.exe");
+        if (!File.Exists(app))
+        {
+            Native.Message("AgentDock", $"AgentDock 앱을 찾을 수 없습니다.\n{app}", error: true);
+            return;
+        }
+        Process.Start(new ProcessStartInfo(app) { UseShellExecute = true, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
     }
 }
 

@@ -18,7 +18,8 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishTrimmed>true</PublishTrimmed>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- Real exception messages in dialogs and the log, not resource keys (costs ~1 MB). -->
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <DebugType>none</DebugType>
   </PropertyGroup>
 

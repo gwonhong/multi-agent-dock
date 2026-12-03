@@ -12,10 +12,12 @@ namespace AgentDock.Setup;
 ///   /quiet, --quiet    no questions, no app start
 /// The install folder is fixed so workspace shortcuts keep working across updates (2.7). ~/.agent-dock is never touched.
 /// Start menu and "Apps &amp; features" entries are written by the installed launcher (AgentDock.exe register).
+/// Exit codes: 0 installed · 1 cancelled or failed · 2 no payload · 3 install folder stayed locked.
+/// A log of every run goes to %TEMP%\AgentDock-Setup.log.
 /// </summary>
 internal static class Program
 {
-    private const string Title = "AgentDock 설치";
+    internal const string Title = "AgentDock 설치";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentDock";
 
     [STAThread]
@@ -29,13 +31,27 @@ internal static class Program
             return 1;
         }
 
+        Log.Write($"---- setup start (quiet={quiet}, args={string.Join(' ', args)})");
         try
         {
             return Run(quiet);
         }
+        catch (InstallCancelledException)
+        {
+            Log.Write("cancelled by the user");
+            return 1;
+        }
+        catch (FolderLockedException e)
+        {
+            Log.Write("failed: " + e);
+            if (!quiet) Native.Message(Title, Describe(e) + $"\n\n로그: {Log.FilePath}", error: true);
+            else Console.Error.WriteLine(Describe(e));
+            return 3;
+        }
         catch (Exception e)
         {
-            if (!quiet) Native.Message(Title, "설치하지 못했습니다.\n\n" + e.Message, error: true);
+            Log.Write("failed: " + e);
+            if (!quiet) Native.Message(Title, "설치하지 못했습니다.\n\n" + Describe(e) + $"\n\n로그: {Log.FilePath}", error: true);
             else Console.Error.WriteLine(e);
             return 1;
         }
@@ -55,6 +71,7 @@ internal static class Program
         }
 
         var installed = Registry.CurrentUser.OpenSubKey(UninstallKey)?.GetValue("DisplayVersion") as string;
+        Log.Write($"version {version}, installed {installed ?? "none"}, dest {dest}");
         if (!quiet)
         {
             var what = installed is null ? $"AgentDock {version}을(를) 설치합니다." : $"AgentDock {installed} → {version}(으)로 업데이트합니다.";
@@ -65,90 +82,89 @@ internal static class Program
             if (!ok) return 1;
         }
 
-        var gatewayWasRunning = StopRunning(dest);
+        var running = new RunningInstances(dest);
+        StopOrAsk(running, quiet);
 
-        var staging = dest + ".new";
-        var old = dest + ".old";
-        DeleteDir(staging);
-        DeleteDir(old);
-        ZipFile.ExtractToDirectory(payload, staging, overwriteFiles: true);
+        // An earlier run that died mid-update left the previous version aside: put it back before touching anything.
+        Folders.Recover(dest);
+        Folders.SweepLeftovers(dest);
+        var staging = Folders.FreshSibling(dest, ".new");
+        try
+        {
+            Log.Write($"extracting to {staging}");
+            Folders.RetryIo("extract", () =>
+            {
+                Folders.DeleteDir(staging);
+                payload.Position = 0;
+                ZipFile.ExtractToDirectory(payload, staging, overwriteFiles: true);
+            }, attempts: 4);
 
-        if (Directory.Exists(dest)) Retry(() => Directory.Move(dest, old),
-            $"{dest} 폴더의 파일이 사용 중입니다. AgentDock 앱과 탐색기 창을 닫고 다시 실행하세요.");
-        Directory.Move(staging, dest);
-        DeleteDir(old);
+            new Replacer(dest, staging, running, quiet).Run();
+        }
+        finally
+        {
+            Folders.DeleteDir(staging); // already gone on success; on failure or cancel, don't leave 100 MB behind
+        }
 
         var launcher = Path.Combine(dest, "AgentDock.exe");
-        using (var reg = Process.Start(new ProcessStartInfo(launcher, "register") { UseShellExecute = false, CreateNoWindow = true }))
+        using (var reg = Process.Start(new ProcessStartInfo(launcher, "register") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() }))
         {
-            reg!.WaitForExit(30_000);
-            if (reg.ExitCode != 0) throw new InvalidOperationException("시작 메뉴·앱 목록 등록에 실패했습니다 (AgentDock.exe register).");
+            if (!reg!.WaitForExit(30_000)) throw new InvalidOperationException("시작 메뉴·앱 목록 등록이 끝나지 않습니다 (AgentDock.exe register).");
+            if (reg.ExitCode != 0) throw new InvalidOperationException($"시작 메뉴·앱 목록 등록에 실패했습니다 (AgentDock.exe register, 코드 {reg.ExitCode}).");
         }
 
         // Desktop windows opened from workspaces talk to the gateway; bring it back right away.
-        if (gatewayWasRunning)
+        if (running.GatewayStopped)
+        {
+            Log.Write("restarting the gateway");
             Process.Start(new ProcessStartInfo(launcher, "serve") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dest })?.Dispose();
+        }
 
+        Log.Write("installed");
         if (!quiet && Native.Confirm(Title, $"AgentDock {version} 설치를 마쳤습니다.\n\n지금 AgentDock을 실행할까요?"))
             Process.Start(new ProcessStartInfo(Path.Combine(dest, "AgentDock.App.exe")) { UseShellExecute = true, WorkingDirectory = dest })?.Dispose();
         return 0;
     }
 
-    /// <summary>Stops the gateway and the app that run from the install folder. Returns whether a gateway was running.</summary>
-    private static bool StopRunning(string dest)
+    /// <summary>
+    /// Every AgentDock process of this install must be gone before files change: replacing files under a running
+    /// process can crash it or leave it loading a mix of versions. One that will not stop blocks the install.
+    /// </summary>
+    internal static void StopOrAsk(RunningInstances running, bool quiet)
     {
-        var mine = (Process p) =>
+        while (true)
         {
-            try { return p.MainModule?.FileName?.StartsWith(dest + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) == true; }
-            catch (Exception) { return false; }
-        };
-
-        var gateways = Process.GetProcessesByName("AgentDock").Where(mine).ToList();
-        var launcher = Path.Combine(dest, "AgentDock.exe");
-        if (gateways.Count > 0 && File.Exists(launcher))
-        {
-            using var stop = Process.Start(new ProcessStartInfo(launcher, "stop") { UseShellExecute = false, CreateNoWindow = true });
-            stop?.WaitForExit(10_000);
-        }
-
-        foreach (var p in gateways.Concat(Process.GetProcessesByName("AgentDock.App").Where(mine)))
-        {
-            using (p)
-            {
-                try
-                {
-                    if (p.ProcessName == "AgentDock" && p.WaitForExit(5_000)) continue;
-                    p.Kill();
-                    p.WaitForExit(5_000);
-                }
-                catch (Exception) { /* already gone */ }
-            }
-        }
-        return gateways.Count > 0;
-    }
-
-    private static void Retry(Action action, string failure)
-    {
-        for (var i = 0; ; i++)
-        {
-            try
-            {
-                action();
-                return;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                if (i >= 20) throw new IOException(failure, e);
-                Thread.Sleep(300);
-            }
+            var left = running.StopAll();
+            if (left.Count == 0) return;
+            var message = "실행 중인 AgentDock을 종료하지 못했습니다.\n\n" + string.Join("\n", left.Select(l => " • " + l)) +
+                          "\n\n관리자 권한으로 실행했다면 작업 관리자에서 직접 종료하세요.";
+            if (quiet) throw new FolderLockedException(message);
+            if (!Native.RetryOrCancel(Title, message + "\n\n[다시 시도]를 누르면 다시 종료해 봅니다. [취소]를 누르면 설치를 중단합니다."))
+                throw new InstallCancelledException();
         }
     }
 
-    private static void DeleteDir(string dir)
+    /// <summary>Some exceptions (e.g. FileNotFoundException for an assembly) carry an empty Message.</summary>
+    internal static string Describe(Exception e) => string.IsNullOrWhiteSpace(e.Message) ? e.ToString() : e.Message;
+}
+
+internal sealed class InstallCancelledException : Exception;
+
+internal sealed class FolderLockedException(string message, Exception? inner = null) : IOException(message, inner);
+
+internal static class Log
+{
+    public static string FilePath { get; } = Path.Combine(Path.GetTempPath(), "AgentDock-Setup.log");
+
+    public static void Write(string line)
     {
-        if (!Directory.Exists(dir)) return;
-        try { Directory.Delete(dir, recursive: true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* leftover; replaced next time */ }
+        try
+        {
+            var fi = new FileInfo(FilePath);
+            if (fi.Exists && fi.Length > 1024 * 1024) File.Move(FilePath, FilePath + ".1", overwrite: true);
+            File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {line}{Environment.NewLine}");
+        }
+        catch { /* never fail on logging */ }
     }
 }
 
@@ -157,9 +173,16 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
+    private const uint MbYesNo = 0x04, MbRetryCancel = 0x05, MbIconError = 0x10, MbIconQuestion = 0x20, MbIconWarning = 0x30, MbIconInfo = 0x40;
+    private const int IdYes = 6, IdRetry = 4;
+
     public static void Message(string caption, string text, bool error) =>
-        MessageBoxW(IntPtr.Zero, text, caption, error ? 0x10u : 0x40u);
+        MessageBoxW(IntPtr.Zero, text, caption, error ? MbIconError : MbIconInfo);
 
     public static bool Confirm(string caption, string text) =>
-        MessageBoxW(IntPtr.Zero, text, caption, 0x04u | 0x20u) == 6;
+        MessageBoxW(IntPtr.Zero, text, caption, MbYesNo | MbIconQuestion) == IdYes;
+
+    /// <summary>Retry / Cancel; true on Retry.</summary>
+    public static bool RetryOrCancel(string caption, string text) =>
+        MessageBoxW(IntPtr.Zero, text, caption, MbRetryCancel | MbIconWarning) == IdRetry;
 }
