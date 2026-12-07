@@ -177,21 +177,8 @@ internal static class Program
             return 0;
         }
         new AgentDockDb(paths).Migrate();
+        // No tray icon here: the AgentDock app owns it and shows this process's state over the pipe.
         var host = new GatewayHost(paths, diagnostics: _log.Write);
-        using var tray = TrayIcon.TryStart(new TrayIcon.Actions(
-            Status: () =>
-            {
-                var n = host.RunningWorkspaces.Count;
-                return [$"게이트웨이 실행 중 · 포트 {host.Port}", n == 0 ? "실행 중인 워크스페이스 없음" : $"실행 중인 워크스페이스 {n}개"];
-            },
-            OpenApp: OpenApp,
-            OpenLogs: () => Process.Start(new ProcessStartInfo(paths.LogsDir) { UseShellExecute = true })?.Dispose(),
-            RunningWorkspaces: () => host.RunningWorkspaces.Count,
-            StopGateway: () =>
-            {
-                _log.Write("serve: stopped from the tray icon");
-                host.Stop();
-            }), _log.Write);
         try
         {
             host.RunAsync().GetAwaiter().GetResult();
@@ -206,17 +193,6 @@ internal static class Program
             host.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         return 0;
-    }
-
-    private static void OpenApp()
-    {
-        var app = Path.Combine(AppContext.BaseDirectory, "AgentDock.App.exe");
-        if (!File.Exists(app))
-        {
-            Native.Message("AgentDock", $"AgentDock 앱을 찾을 수 없습니다.\n{app}", error: true);
-            return;
-        }
-        Process.Start(new ProcessStartInfo(app) { UseShellExecute = true, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
     }
 }
 

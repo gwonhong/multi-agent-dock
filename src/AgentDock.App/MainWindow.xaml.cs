@@ -13,6 +13,13 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1180, 820));
+        // Closing only hides: the app keeps running in the tray until its "AgentDock 종료".
+        AppWindow.Closing += (sender, e) =>
+        {
+            if (App.Quitting) return;
+            e.Cancel = true;
+            sender.Hide();
+        };
         RootFrame.Navigate(typeof(WorkspacesPage));
         Nav.SelectedItem = Nav.MenuItems[0];
     }

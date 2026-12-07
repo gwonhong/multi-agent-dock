@@ -1,33 +1,191 @@
-﻿using AgentDock.Core;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using AgentDock.Core;
+using AgentDock.Core.Ipc;
+using AgentDock.Core.Launch;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
 namespace AgentDock.App;
 
+/// <summary>
+/// The app lives in the notification area for the whole sign-in session: it starts with Windows ("--background",
+/// no window), and closing the window only hides it. The tray's "AgentDock 종료" (or the installer, through
+/// <see cref="AppSignals.QuitEventName"/>) is what ends the process. The gateway is a separate process with its own
+/// lifetime; the tray only shows its state and can start or stop it.
+/// </summary>
 public partial class App : Application
 {
-    private Window? _window;
+    public const string BackgroundArg = "--background";
+
+    private Mutex? _single;
+    private TrayIcon? _tray;
+    private DispatcherQueue _ui = null!;
+    private volatile GatewayState _gateway = GatewayState.Stopped;
 
     public App()
     {
         InitializeComponent();
-        UnhandledException += (_, e) =>
-        {
-            try
-            {
-                File.AppendAllText(Path.Combine(AgentDockPaths.Default.LogsDir, "app.log"), $"{DateTime.Now:O} unhandled: {e.Exception}{Environment.NewLine}");
-            }
-            catch { }
-        };
+        UnhandledException += (_, e) => Log("unhandled: " + e.Exception);
     }
 
     /// <summary>Shared services (DB migrated on first use).</summary>
     public static WorkspaceService Services { get; } = new(AgentDockPaths.Default);
 
+    /// <summary>The settings window; null until it is first opened.</summary>
     public static MainWindow? MainWindow { get; private set; }
+
+    /// <summary>True once the app is really exiting: the window then closes instead of hiding.</summary>
+    public static bool Quitting { get; private set; }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _window = MainWindow = new MainWindow();
-        _window.Activate();
+        var background = Environment.GetCommandLineArgs().Skip(1).Any(a => a.Equals(BackgroundArg, StringComparison.OrdinalIgnoreCase));
+
+        _single = new Mutex(initiallyOwned: true, AppSignals.MutexName, out var first);
+        if (!first)
+        {
+            // Already running (in the tray). A sign-in start has nothing to add; a shortcut click asks it to show
+            // its window, and lets it take the foreground (we got that right from the click).
+            if (!background)
+            {
+                AllowSetForegroundWindow(AsfwAny);
+                AppSignals.Signal(AppSignals.ShowEventName);
+            }
+            _single.Dispose();
+            _single = null;
+            Exit();
+            return;
+        }
+
+        _ui = DispatcherQueue.GetForCurrentThread();
+        ListenForSignals();
+        StartGatewayWatch();
+        _tray = TrayIcon.TryStart(new TrayIcon.Actions(
+            Status: () => _gateway.Lines,
+            GatewayRunning: () => _gateway.Running,
+            OpenApp: () => _ui.TryEnqueue(ShowMainWindow),
+            OpenLogs: () => Process.Start(new ProcessStartInfo(AgentDockPaths.Default.LogsDir) { UseShellExecute = true })?.Dispose(),
+            StartGateway: StartGateway,
+            RunningWorkspaces: () => _gateway.RunningWorkspaces,
+            StopGateway: () =>
+            {
+                _ = GatewayPipe.SendAsync("stop");
+                _gateway = GatewayState.Stopped;
+            },
+            Quit: () => _ui.TryEnqueue(Quit)), Log);
+
+        if (!background) ShowMainWindow();
     }
+
+    /// <summary>Creates the window on first use, then brings it back from hidden or minimized.</summary>
+    public void ShowMainWindow()
+    {
+        MainWindow ??= new MainWindow();
+        var hwnd = MainWindow.Hwnd;
+        MainWindow.AppWindow.Show();
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SwRestore);
+        MainWindow.Activate();
+        SetForegroundWindow(hwnd);
+    }
+
+    private void Quit()
+    {
+        if (Quitting) return;
+        Quitting = true;
+        _tray?.Dispose();
+        _tray = null;
+        Exit();
+    }
+
+    /// <summary>Waits for "show" (a second launch) and "quit" (installer, uninstaller) on a background thread.</summary>
+    private void ListenForSignals()
+    {
+        var show = new EventWaitHandle(false, EventResetMode.AutoReset, AppSignals.ShowEventName);
+        var quit = new EventWaitHandle(false, EventResetMode.AutoReset, AppSignals.QuitEventName);
+        new Thread(() =>
+        {
+            while (true)
+            {
+                if (WaitHandle.WaitAny([show, quit]) == 1)
+                {
+                    _ui.TryEnqueue(Quit);
+                    return;
+                }
+                _ui.TryEnqueue(ShowMainWindow);
+            }
+        }) { IsBackground = true, Name = "AgentDock.App signals" }.Start();
+    }
+
+    // ---------------- gateway ----------------
+
+    private sealed record GatewayState(bool Running, int Port, int RunningWorkspaces)
+    {
+        public static readonly GatewayState Stopped = new(false, 0, 0);
+
+        public IReadOnlyList<string> Lines => Running
+            ? ["게이트웨이 실행 중" + (Port > 0 ? $" · 포트 {Port}" : ""),RunningWorkspaces == 0 ? "실행 중인 워크스페이스 없음" : $"실행 중인 워크스페이스 {RunningWorkspaces}개"]
+            : ["게이트웨이 중지됨"];
+    }
+
+    /// <summary>Polls the gateway off the tray thread, so the tray menu and tooltip never wait on the pipe.</summary>
+    private void StartGatewayWatch()
+    {
+        new Thread(() =>
+        {
+            while (true)
+            {
+                _gateway = ReadGatewayState();
+                Thread.Sleep(3000);
+            }
+        }) { IsBackground = true, Name = "AgentDock.App gateway watch" }.Start();
+    }
+
+    private static GatewayState ReadGatewayState()
+    {
+        var status = GatewayPipe.Send("status", 1000);
+        if (status is null) return GatewayState.Stopped;
+        try
+        {
+            using var doc = JsonDocument.Parse(status);
+            return new GatewayState(true, doc.RootElement.GetProperty("port").GetInt32(), doc.RootElement.GetProperty("running").GetArrayLength());
+        }
+        catch (Exception)
+        {
+            return new GatewayState(true, 0, 0);
+        }
+    }
+
+    /// <summary>Starts "AgentDock.exe serve" the way a workspace launch does (the gateway keeps itself single-instance).</summary>
+    private void StartGateway()
+    {
+        try
+        {
+            var exe = Path.Combine(AppContext.BaseDirectory, "AgentDock.exe");
+            var psi = new ProcessStartInfo(exe, "serve") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory };
+            foreach (var k in psi.Environment.Keys.Where(DesktopLauncher.IsScrubbed).ToList()) psi.Environment.Remove(k);
+            Process.Start(psi)?.Dispose();
+            _gateway = GatewayState.Stopped with { Running = true }; // optimistic until the next poll
+        }
+        catch (Exception e)
+        {
+            Log("start gateway: " + e.Message);
+        }
+    }
+
+    private static void Log(string line)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(AgentDockPaths.Default.LogsDir, "app.log"), $"{DateTime.Now:O} {line}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    private const int AsfwAny = -1, SwRestore = 9;
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int processId);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
 }

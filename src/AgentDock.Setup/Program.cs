@@ -121,8 +121,9 @@ internal static class Program
         }
 
         Log.Write("installed");
-        if (!quiet && Native.Confirm(Title, $"AgentDock {version} 설치를 마쳤습니다.\n\n지금 AgentDock을 실행할까요?"))
-            Process.Start(new ProcessStartInfo(Path.Combine(dest, "AgentDock.App.exe")) { UseShellExecute = true, WorkingDirectory = dest })?.Dispose();
+        // The app always runs (tray); asking only decides whether its window opens now.
+        var open = !quiet && Native.Confirm(Title, $"AgentDock {version} 설치를 마쳤습니다.\n\n지금 AgentDock 창을 열까요? (AgentDock은 알림 영역에서 계속 실행됩니다)");
+        Process.Start(new ProcessStartInfo(Path.Combine(dest, "AgentDock.App.exe"), open ? "" : "--background") { UseShellExecute = true, WorkingDirectory = dest })?.Dispose();
         return 0;
     }
 

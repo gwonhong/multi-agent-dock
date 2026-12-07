@@ -1,25 +1,29 @@
 using System.Runtime.InteropServices;
 
-namespace AgentDock.Host;
+namespace AgentDock.App;
 
 /// <summary>
-/// Notification-area icon for the gateway (AgentDock.exe serve), so the background process is visible and can be
-/// stopped. Plain Win32 on its own STA thread: no WinForms, which would add the whole desktop runtime to the install.
-///   double-click   open the AgentDock app
-///   right-click    status (port, running workspaces) · open app · open log folder · stop gateway
+/// Notification-area icon of the AgentDock app, shown for as long as the app runs (closing the window only hides it).
+/// Plain Win32 on its own STA thread, so it works whether or not the XAML window exists.
+///   double-click   open the AgentDock window
+///   right-click    status (gateway, running workspaces) · open · log folder · start/stop gateway · quit
 /// The icon comes back by itself when Explorer restarts (TaskbarCreated).
+/// Callbacks run on the tray thread: they must not block for long, and must marshal UI work themselves.
 /// </summary>
 internal sealed class TrayIcon : IDisposable
 {
     public sealed record Actions(
         Func<IReadOnlyList<string>> Status,
+        Func<bool> GatewayRunning,
         Action OpenApp,
         Action OpenLogs,
+        Action StartGateway,
         Func<int> RunningWorkspaces,
-        Action StopGateway);
+        Action StopGateway,
+        Action Quit);
 
     private const uint WmAppTray = 0x8000 + 1, WmAppQuit = 0x8000 + 2;
-    private const uint IdOpen = 1, IdLogs = 2, IdStop = 3;
+    private const uint IdOpen = 1, IdLogs = 2, IdGateway = 3, IdQuit = 4;
     private const uint TimerId = 1;
 
     private readonly Actions _actions;
@@ -82,7 +86,7 @@ internal sealed class TrayIcon : IDisposable
             if (large != IntPtr.Zero) DestroyIcon(large);
 
             AddOrUpdate();
-            SetTimer(_hwnd, (UIntPtr)TimerId, 20_000, IntPtr.Zero); // refresh the tooltip; also retries a failed add
+            SetTimer(_hwnd, (UIntPtr)TimerId, 5_000, IntPtr.Zero); // refresh the tooltip; also retries a failed add
         }
         catch (Exception e)
         {
@@ -185,7 +189,10 @@ internal sealed class TrayIcon : IDisposable
             AppendMenuW(menu, MfString, (UIntPtr)IdOpen, "AgentDock 열기");
             AppendMenuW(menu, MfString, (UIntPtr)IdLogs, "로그 폴더 열기");
             AppendMenuW(menu, MfSeparator, UIntPtr.Zero, null);
-            AppendMenuW(menu, MfString, (UIntPtr)IdStop, "게이트웨이 종료");
+            var gatewayRunning = _actions.GatewayRunning();
+            AppendMenuW(menu, MfString, (UIntPtr)IdGateway, gatewayRunning ? "게이트웨이 종료" : "게이트웨이 시작");
+            AppendMenuW(menu, MfSeparator, UIntPtr.Zero, null);
+            AppendMenuW(menu, MfString, (UIntPtr)IdQuit, "AgentDock 종료");
             SetMenuDefaultItem(menu, IdOpen, 0);
 
             GetCursorPos(out var pt);
@@ -201,7 +208,13 @@ internal sealed class TrayIcon : IDisposable
                 case IdLogs:
                     _actions.OpenLogs();
                     break;
-                case IdStop:
+                case IdQuit:
+                    _actions.Quit();
+                    break;
+                case IdGateway when !gatewayRunning:
+                    _actions.StartGateway();
+                    break;
+                case IdGateway:
                     var n = _actions.RunningWorkspaces();
                     if (n > 0 && MessageBoxW(_hwnd,
                             $"워크스페이스 Desktop {n}개가 실행 중입니다. 게이트웨이를 종료하면 그 창의 대화 요청은 워크스페이스를 다시 실행할 때까지 실패합니다.\n\n종료할까요?",

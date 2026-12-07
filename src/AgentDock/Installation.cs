@@ -9,13 +9,14 @@ namespace AgentDock.Host;
 
 /// <summary>
 /// Per-user install bookkeeping, shared by the setup exe and scripts/install.ps1:
-///   register            Start menu entry for the app + "Apps &amp; features" entry (HKCU)
+///   register            Start menu entry for the app, start at sign-in (tray) + "Apps &amp; features" entry (HKCU)
 ///   uninstall [--quiet] stop everything, remove both, delete the install folder after this process exits
 /// ~/.agent-dock and workspace shortcuts are never touched, so a reinstall continues where it left off.
 /// </summary>
 internal static class Installation
 {
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentDock";
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "AgentDock";
 
     private static string InstallDir => AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
     private static string AppExe => Path.Combine(InstallDir, "AgentDock.App.exe");
@@ -29,6 +30,10 @@ internal static class Installation
     public static int Register()
     {
         Shortcuts.Write(StartMenuLink, AppExe, "", AppExe, "AgentDock — Claude Desktop 3P 워크스페이스");
+
+        // The app sits in the tray for the whole session: start it (hidden) at sign-in.
+        using (var run = Registry.CurrentUser.CreateSubKey(RunKey))
+            run.SetValue(RunValue, $"\"{AppExe}\" --background");
 
         using var key = Registry.CurrentUser.CreateSubKey(UninstallKey);
         key.SetValue("DisplayName", "AgentDock");
@@ -62,9 +67,12 @@ internal static class Installation
             return 1;
 
         GatewayPipe.Send("stop");
+        AppSignals.Signal(AppSignals.QuitEventName); // lets the app remove its tray icon before anything is killed
         StopProcessesIn(InstallDir);
 
         try { File.Delete(StartMenuLink); } catch (IOException) { }
+        using (var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true))
+            run?.DeleteValue(RunValue, throwOnMissingValue: false);
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
 
         // This exe lives in the folder, so a detached cmd removes it once we have exited.

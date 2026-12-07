@@ -60,10 +60,8 @@ internal sealed class RunningInstances(string dest)
                 Log.Write(GatewayPipe.Stop() ? "asked the gateway to stop" : "gateway pipe did not answer");
             }
 
-            foreach (var app in apps)
-            {
-                try { app.CloseMainWindow(); } catch (Exception) { }
-            }
+            // The app only hides on window close; its quit event makes it exit and take its tray icon along.
+            if (apps.Count > 0) Log.Write(AppQuit.Signal() ? "asked the app to quit" : "app quit event not found");
 
             var survivors = new List<string>();
             var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -128,6 +126,18 @@ internal sealed class RunningInstances(string dest)
             else p.Dispose();
         }
         return mine;
+    }
+}
+
+/// <summary>
+/// The app's quit event (same name as AgentDock.Core.Ipc.AppSignals.QuitEventName; setup does not reference Core).
+/// </summary>
+internal static class AppQuit
+{
+    public static bool Signal()
+    {
+        if (!EventWaitHandle.TryOpenExisting(@"Local\AgentDock.App.Quit." + Environment.UserName, out var handle)) return false;
+        using (handle) return handle.Set();
     }
 }
 
