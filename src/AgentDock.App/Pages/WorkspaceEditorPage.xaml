@@ -95,6 +95,10 @@
                         <TextBox x:Name="UpOpus" Grid.Row="3" Grid.Column="1" PlaceholderText="비우면 Sonnet 값 사용" />
                         <CheckBox x:Name="M1Opus" Grid.Row="3" Grid.Column="2" MinWidth="0" />
                     </Grid>
+                    <TextBlock Text="사용자 정의 모델" Margin="0,8,0,0" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Haiku/Sonnet/Opus 외에 Desktop 모델 목록에 항목을 더 추가합니다. Desktop이 Claude가 아닌 이름을 지우므로 모델 ID는 항상 'claude-'로 시작합니다 (예: claude-kimi → kimi-k2는 'kimi' 조각 때문에 안 되고, claude-k2 → kimi-k2는 됩니다)." />
+                    <StackPanel x:Name="CustomList" Spacing="8" />
+                    <Button Content="+ 모델 추가" Click="AddCustom_Click" />
                     <TextBlock Style="{StaticResource Hint}" Text="1M을 켜면 Desktop에 supports1m으로 알립니다. 클라이언트가 붙이는 [1m]과 context-1m 베타 헤더는 업스트림으로 보내기 전에 제거합니다. 맵핑 변경은 게이트웨이에 바로 반영되고, 모델 목록 라벨은 Desktop을 재시작해야 바뀝니다." />
                     <Expander Header="고급: 클라이언트 별칭" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                         <StackPanel Spacing="8">
@@ -112,7 +116,7 @@
                     <TextBox x:Name="EnvBox" Header="환경 변수 (한 줄에 하나, KEY=VALUE)" AcceptsReturn="True" Height="96" FontFamily="Consolas"
                              PlaceholderText="HTTPS_PROXY=http://127.0.0.1:8080" />
                     <TextBlock Style="{StaticResource Hint}" Text="LOCALAPPDATA, CLAUDE_CONFIG_DIR, CLAUDE_CODE_PLUGIN_CACHE_DIR, ANTHROPIC_*는 AgentDock이 관리하므로 쓸 수 없습니다." />
-                    <TextBox x:Name="EgressBox" Header="Cowork VM 허용 호스트 (쉼표로 구분)" PlaceholderText="127.0.0.1, localhost" />
+                    <TextBox x:Name="EgressBox" Header="Cowork VM 허용 호스트 (쉼표로 구분)" PlaceholderText="* (모든 호스트)" />
                     <TextBlock Style="{StaticResource Hint}" Text="형식: *, localhost, host[:port], *.host[:port]. 잘못된 값이 있으면 Desktop이 '구성을 확인해야 할 수 있습니다' 배너를 띄웁니다." />
 
                     <Expander x:Name="AdvancedExpander" Header="고급 설정" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,8,0,0">

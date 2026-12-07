@@ -128,6 +128,7 @@ AgentDock.App (WinUI 3) ──읽기/쓰기──▶ ~/.agent-dock\agentdock.db 
 | `providers` | id, name, preset_key, protocol(`anthropic`/`openai-chat`/`openai-responses`), base_url, auth_scheme(`bearer`/`x-api-key`), extra_headers_json, **api_key (DPAPI BLOB)**, created_at, updated_at |
 | `workspaces` | id, name, icon, provider_id → providers, claude_mode(`user`/`isolated`/`isolated-all`, 4.2), settings_seed, claude_md_mode, git_identity_json, env_json, egress_hosts_json, **gateway_token (DPAPI BLOB)**, sort_order, pinned, created_at, last_launched_at |
 | `mappings` | workspace_id, tier(`haiku`/`sonnet`/`opus`), alias(예: `claude-sonnet-5-5`), upstream_model, supports_1m — 기본 키 (workspace_id, tier) |
+| `custom_models` (v2) | workspace_id, alias(반드시 `claude-`로 시작), upstream_model(비면 Sonnet 슬롯), supports_1m, sort_order — 기본 키 (workspace_id, alias). 세 티어 외 사용자 정의 모델. 별칭 정확히 일치로만 해석되고 Desktop 모델 목록에는 티어 뒤에 붙는다 |
 | `app_settings` | key, value (게이트웨이 포트, UI 설정 등) |
 - 스키마 버전은 `PRAGMA user_version`으로 관리한다. 마이그레이션 전에 `backups\`로 DB를 복사한다.
 - **프로바이더는 여러 워크스페이스가 같이 쓸 수 있다.** API 키를 바꾸면 한 번에 모두 적용된다. 프리셋을 고르면 프리셋 값으로 `providers` 행을 하나 만든다.
@@ -167,10 +168,10 @@ AgentDock.App (WinUI 3) ──읽기/쓰기──▶ ~/.agent-dock\agentdock.db 
     { "name": "claude-sonnet-5-5", "labelOverride": "Sonnet → glm-4.6",    "supports1m": true  },
     { "name": "claude-haiku-5-5",  "labelOverride": "Haiku → glm-4.5-air" }
   ],
-  "coworkEgressAllowedHosts": ["127.0.0.1", "localhost"]
+  "coworkEgressAllowedHosts": ["*"]
 }
 ```
-- `coworkEgressAllowedHosts`에 잘못된 형식(예: `$defaults`)이 섞이면 Desktop이 "구성을 확인해야 할 수 있습니다" 배너를 띄운다. 허용 형식은 `*`, `localhost`, `host[:port]`, `*.host[:port]`이다(R20).
+- `coworkEgressAllowedHosts`에 잘못된 형식(예: `$defaults`)이 섞이면 Desktop이 "구성을 확인해야 할 수 있습니다" 배너를 띄운다. 허용 형식은 `*`, `localhost`, `host[:port]`, `*.host[:port]`이다(R20). 새 워크스페이스의 기본값은 `*`(모든 호스트)이고, 워크스페이스 편집 화면에서 좁힐 수 있다.
 
 ### 2.7 바로가기
 - `IShellLinkW`로 생성한다. Target `%LOCALAPPDATA%\Programs\AgentDock\AgentDock.exe`(고정 설치 경로), Args `launch --id <id>`, 아이콘 `~/.agent-dock\icons\<id>.ico`. 위치는 바탕화면이나 시작 메뉴 `AgentDock\` 폴더.

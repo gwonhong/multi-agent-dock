@@ -87,6 +87,9 @@ public sealed partial class WorkspaceEditorPage : Page
         AliasHaiku.Text = _ws.Slot(Tier.Haiku).Alias;
         AliasSonnet.Text = _ws.Slot(Tier.Sonnet).Alias;
         AliasOpus.Text = _ws.Slot(Tier.Opus).Alias;
+        CustomList.Children.Clear();
+        _customRows.Clear();
+        foreach (var m in _ws.CustomModels) AddCustomRow(m.Alias, m.UpstreamModel, m.Supports1M);
 
         ModeBox.SelectedIndex = (int)_ws.ClaudeMode;
         // Advanced settings stay folded unless this workspace already uses something other than the defaults.
@@ -176,6 +179,14 @@ public sealed partial class WorkspaceEditorPage : Page
                 foreach (var a in aliases)
                     if (ModelAliases.Validate(a) is { } bad) return $"별칭 '{a}': {bad}";
                 if (aliases.Distinct(StringComparer.OrdinalIgnoreCase).Count() != 3) return "세 별칭은 서로 달라야 합니다.";
+                var all = new HashSet<string>(aliases, StringComparer.OrdinalIgnoreCase);
+                foreach (var row in _customRows)
+                {
+                    var id = row.Alias;
+                    if (ModelAliases.ValidateCustom(id) is { } badCustom) return $"사용자 정의 모델 '{id}': {badCustom}";
+                    if (string.IsNullOrWhiteSpace(row.Upstream.Text)) return $"사용자 정의 모델 '{id}'의 업스트림 모델을 입력하세요.";
+                    if (!all.Add(id)) return $"모델 ID '{id}'가 중복됩니다.";
+                }
                 return null;
             case 3:
                 if (ParseEnv(out _) is { } envProblem) return envProblem;
@@ -221,13 +232,71 @@ public sealed partial class WorkspaceEditorPage : Page
         Set(Tier.Haiku, AliasHaiku.Text, UpHaiku.Text, M1Haiku.IsChecked == true);
         Set(Tier.Sonnet, AliasSonnet.Text, UpSonnet.Text, M1Sonnet.IsChecked == true);
         Set(Tier.Opus, AliasOpus.Text, UpOpus.Text, M1Opus.IsChecked == true);
+        _ws.Mappings.RemoveAll(m => m.IsCustom);
+        foreach (var row in _customRows)
+            _ws.Mappings.Add(new Mapping { Tier = null, Alias = row.Alias, UpstreamModel = row.Upstream.Text.Trim(), Supports1M = row.M1.IsChecked == true });
         _ws.ClaudeMode = (ClaudeMode)Math.Max(0, ModeBox.SelectedIndex);
         _ws.SettingsSeed = SeedBox.SelectedIndex == 1 ? SettingsSeed.Empty : SettingsSeed.Copy;
         _ws.ClaudeMdMode = MdBox.SelectedIndex switch { 1 => ClaudeMdMode.Copy, 2 => ClaudeMdMode.None, _ => ClaudeMdMode.Reference };
         ParseEnv(out var env);
         _ws.Env = env;
         var egress = ParseEgress();
-        _ws.EgressHosts = egress.Count == 0 ? ["127.0.0.1", "localhost"] : egress;
+        _ws.EgressHosts = egress.Count == 0 ? EgressHosts.Default : egress;
+    }
+
+    // ---------- custom models ----------
+
+    /// <summary>One editor row; the "claude-" prefix is fixed text, the user only types the rest of the id.</summary>
+    private sealed record CustomRow(Grid Root, TextBox Suffix, TextBox Upstream, CheckBox M1)
+    {
+        public string Alias => ModelAliases.CustomPrefix + Suffix.Text.Trim().ToLowerInvariant();
+    }
+
+    private readonly List<CustomRow> _customRows = [];
+
+    private void AddCustom_Click(object sender, RoutedEventArgs e)
+    {
+        var row = AddCustomRow(ModelAliases.CustomPrefix, "", false);
+        row.Suffix.Focus(FocusState.Programmatic);
+    }
+
+    private CustomRow AddCustomRow(string alias, string upstream, bool m1)
+    {
+        var grid = new Grid { ColumnSpacing = 8 };
+        foreach (var w in new[] { GridLength.Auto, new GridLength(180), GridLength.Auto, new GridLength(220), GridLength.Auto, GridLength.Auto })
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+
+        // Pasting the full id ("claude-foo") into the suffix box would double the prefix; strip it.
+        var suffixText = alias.StartsWith(ModelAliases.CustomPrefix, StringComparison.OrdinalIgnoreCase) ? alias[ModelAliases.CustomPrefix.Length..] : alias;
+        var prefix = new TextBlock { Text = ModelAliases.CustomPrefix, VerticalAlignment = VerticalAlignment.Center, FontFamily = new FontFamily("Consolas") };
+        var suffix = new TextBox { Text = suffixText, PlaceholderText = "예: k2", FontFamily = new FontFamily("Consolas") };
+        suffix.TextChanged += (_, _) =>
+        {
+            if (suffix.Text.StartsWith(ModelAliases.CustomPrefix, StringComparison.OrdinalIgnoreCase))
+                suffix.Text = suffix.Text[ModelAliases.CustomPrefix.Length..];
+        };
+        var arrow = new TextBlock { Text = "→", VerticalAlignment = VerticalAlignment.Center };
+        var up = new TextBox { Text = upstream, PlaceholderText = "업스트림 모델 (예: kimi-k2)" };
+        var check = new CheckBox { IsChecked = m1, MinWidth = 0, Content = "1M" };
+        var remove = new Button { Content = new SymbolIcon(Symbol.Delete), Padding = new Thickness(6) };
+        ToolTipService.SetToolTip(remove, "삭제");
+
+        var items = new FrameworkElement[] { prefix, suffix, arrow, up, check, remove };
+        for (var i = 0; i < items.Length; i++)
+        {
+            Grid.SetColumn(items[i], i);
+            grid.Children.Add(items[i]);
+        }
+
+        var row = new CustomRow(grid, suffix, up, check);
+        remove.Click += (_, _) =>
+        {
+            _customRows.Remove(row);
+            CustomList.Children.Remove(grid);
+        };
+        _customRows.Add(row);
+        CustomList.Children.Add(grid);
+        return row;
     }
 
     private void Set(Tier t, string alias, string upstream, bool m1)

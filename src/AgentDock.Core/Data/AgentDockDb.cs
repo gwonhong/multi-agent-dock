@@ -8,7 +8,7 @@ namespace AgentDock.Core.Data;
 /// </summary>
 public sealed class AgentDockDb
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     private readonly string _connectionString;
     private readonly bool _readOnly;
@@ -54,7 +54,7 @@ public sealed class AgentDockDb
 
         using var tx = c.BeginTransaction();
         if (version < 1) Exec(c, SchemaV1, tx);
-        // future: if (version < 2) Exec(c, MigrateV2, tx);
+        if (version < 2) Exec(c, MigrateV2, tx);
         Exec(c, $"PRAGMA user_version = {CurrentVersion};", tx);
         tx.Commit();
     }
@@ -125,6 +125,18 @@ public sealed class AgentDockDb
         CREATE TABLE IF NOT EXISTS app_settings (
             key   TEXT PRIMARY KEY,
             value TEXT
+        );
+        """;
+
+    /// <summary>v2: user-added models beyond the haiku/sonnet/opus slots. Alias must start with 'claude-' (F5).</summary>
+    private const string MigrateV2 = """
+        CREATE TABLE IF NOT EXISTS custom_models (
+            workspace_id   TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+            alias          TEXT NOT NULL CHECK (alias LIKE 'claude-_%'),
+            upstream_model TEXT NOT NULL DEFAULT '',
+            supports_1m    INTEGER NOT NULL DEFAULT 0,
+            sort_order     INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (workspace_id, alias)
         );
         """;
 }

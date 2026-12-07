@@ -95,7 +95,8 @@ public sealed partial class WorkspacesPage : Page
             : provider.Name;
         item.ProviderLine = string.Join(" · ", new[] { providerText, Ui.ModeText(w.ClaudeMode), $"id {w.Id}" }.Where(s => s is not null));
         item.MappingLine = string.Join("   ", new[] { Tier.Haiku, Tier.Sonnet, Tier.Opus }.Select(t =>
-            ModelMapper.Label(w.Mappings, t) + (w.Slot(t).Supports1M ? " (1M)" : "")));
+            ModelMapper.Label(w.Mappings, t) + (w.Slot(t).Supports1M ? " (1M)" : ""))
+            .Concat(w.CustomModels.Select(m => ModelMapper.Label(w.Mappings, m) + (m.Supports1M ? " (1M)" : ""))));
         item.RestartVisibility = w.RestartPending ? Visibility.Visible : Visibility.Collapsed;
     }
 

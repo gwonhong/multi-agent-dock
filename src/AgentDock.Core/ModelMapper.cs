@@ -4,7 +4,7 @@ public sealed record MappedModel(Mapping Slot, string Upstream, string Via);
 
 /// <summary>
 /// Client alias → upstream model (port of CC Switch <c>map_proxy_request_model</c>, 3.2):
-/// exact alias → alias without [1m] → tier keyword (fable → opus) → Sonnet slot → none (400).
+/// exact alias (tier slots and custom models) → alias without [1m] → tier keyword (fable → opus) → Sonnet slot → none (400).
 /// </summary>
 public static class ModelMapper
 {
@@ -12,7 +12,15 @@ public static class ModelMapper
     public static string? EffectiveUpstream(IReadOnlyList<Mapping> mappings, Tier tier)
     {
         var slot = mappings.FirstOrDefault(m => m.Tier == tier);
-        if (!string.IsNullOrWhiteSpace(slot?.UpstreamModel)) return slot.UpstreamModel.Trim();
+        return slot is null ? SonnetUpstream(mappings) : EffectiveUpstream(mappings, slot);
+    }
+
+    /// <summary>Upstream for any mapping (tier slot or custom model); empty falls back to the Sonnet slot.</summary>
+    public static string? EffectiveUpstream(IReadOnlyList<Mapping> mappings, Mapping slot) =>
+        string.IsNullOrWhiteSpace(slot.UpstreamModel) ? SonnetUpstream(mappings) : slot.UpstreamModel.Trim();
+
+    private static string? SonnetUpstream(IReadOnlyList<Mapping> mappings)
+    {
         var sonnet = mappings.FirstOrDefault(m => m.Tier == Tier.Sonnet);
         return string.IsNullOrWhiteSpace(sonnet?.UpstreamModel) ? null : sonnet.UpstreamModel.Trim();
     }
@@ -43,10 +51,14 @@ public static class ModelMapper
 
     private static MappedModel? Make(IReadOnlyList<Mapping> mappings, Mapping slot, string via)
     {
-        var upstream = EffectiveUpstream(mappings, slot.Tier);
+        var upstream = EffectiveUpstream(mappings, slot);
         return upstream is null ? null : new MappedModel(slot, upstream, via);
     }
 
     public static string Label(IReadOnlyList<Mapping> mappings, Tier tier) =>
         $"{tier.Display()} → {EffectiveUpstream(mappings, tier) ?? "(미설정)"}";
+
+    /// <summary>Picker label: "Sonnet → glm-4.6" for tier slots, "claude-x → kimi-k2" for custom models.</summary>
+    public static string Label(IReadOnlyList<Mapping> mappings, Mapping slot) =>
+        slot.Tier is { } t ? Label(mappings, t) : $"{slot.Alias} → {EffectiveUpstream(mappings, slot) ?? "(미설정)"}";
 }

@@ -117,7 +117,10 @@ public sealed class Provider
 
 public sealed class Mapping
 {
-    public Tier Tier { get; set; }
+    /// <summary>Haiku/Sonnet/Opus slot, or null for a user-added custom model (alias starts with "claude-").</summary>
+    public Tier? Tier { get; set; }
+
+    public bool IsCustom => Tier is null;
 
     /// <summary>Client-facing Claude-safe model id, e.g. claude-sonnet-5-5.</summary>
     public string Alias { get; set; } = "";
@@ -151,7 +154,7 @@ public sealed class Workspace
     public ClaudeMdMode ClaudeMdMode { get; set; } = ClaudeMdMode.Reference;
     public string? GitIdentityJson { get; set; }
     public Dictionary<string, string> Env { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public List<string> EgressHosts { get; set; } = ["127.0.0.1", "localhost"];
+    public List<string> EgressHosts { get; set; } = Prep.EgressHosts.Default;
 
     /// <summary>Per-workspace local token Desktop presents to the gateway (never the provider key — F7).</summary>
     public string GatewayToken { get; set; } = Ids.NewToken();
@@ -167,6 +170,9 @@ public sealed class Workspace
     public List<Mapping> Mappings { get; set; } = DefaultMappings();
 
     public Mapping Slot(Tier tier) => Mappings.First(m => m.Tier == tier);
+
+    /// <summary>User-added models, in display order (they follow the three tier slots).</summary>
+    public IEnumerable<Mapping> CustomModels => Mappings.Where(m => m.IsCustom);
 
     public static List<Mapping> DefaultMappings() =>
     [

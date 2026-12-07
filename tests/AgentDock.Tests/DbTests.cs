@@ -7,18 +7,75 @@ namespace AgentDock.Tests;
 public class DbTests
 {
     [Fact]
-    public void Migrate_creates_v1_and_is_idempotent()
+    public void Migrate_creates_current_schema_and_is_idempotent()
     {
         using var env = new TestEnv();
         var db = new AgentDockDb(env.Paths);
         db.Migrate();
         db.Migrate();
         using var c = db.Open();
-        Assert.Equal(1L, AgentDockDb.Scalar(c, "PRAGMA user_version;"));
+        Assert.Equal((long)AgentDockDb.CurrentVersion, AgentDockDb.Scalar(c, "PRAGMA user_version;"));
         Assert.Equal("wal", AgentDockDb.Scalar(c, "PRAGMA journal_mode;"));
-        foreach (var t in new[] { "providers", "workspaces", "mappings", "app_settings" })
+        foreach (var t in new[] { "providers", "workspaces", "mappings", "app_settings", "custom_models" })
             Assert.Equal(1L, AgentDockDb.Scalar(c, $"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='{t}'"));
         Assert.True(Directory.Exists(env.Paths.BackupsDir));
+    }
+
+    [Fact]
+    public void V1_database_gains_custom_models_and_keeps_data()
+    {
+        using var env = new TestEnv();
+        var db = new AgentDockDb(env.Paths);
+        db.Migrate();
+        var store = new Store(db);
+        var ws = new Workspace { Name = "old" };
+        ws.Slot(Tier.Sonnet).UpstreamModel = "glm-4.6";
+        store.SaveWorkspace(ws);
+        // Roll back to a v1 file: no custom_models table.
+        using (var c = db.Open())
+        {
+            AgentDockDb.Exec(c, "DROP TABLE custom_models;");
+            AgentDockDb.Exec(c, "PRAGMA user_version = 1;");
+        }
+
+        // Readers (the gateway) cope before any writer migrates.
+        Assert.Empty(new Store(new AgentDockDb(env.Paths, readOnly: true)).GetWorkspace(ws.Id)!.CustomModels);
+
+        db.Migrate();
+        var w2 = store.GetWorkspace(ws.Id)!;
+        Assert.Equal("glm-4.6", w2.Slot(Tier.Sonnet).UpstreamModel);
+        w2.Mappings.Add(new Mapping { Alias = "claude-k2", UpstreamModel = "kimi-k2" });
+        store.SaveWorkspace(w2);
+        Assert.Single(store.GetWorkspace(ws.Id)!.CustomModels);
+        Assert.NotEmpty(Directory.GetFiles(env.Paths.BackupsDir, "agentdock-v1-*.db"));
+    }
+
+    [Fact]
+    public void Custom_models_round_trip_in_order_and_can_be_removed()
+    {
+        using var env = new TestEnv();
+        var db = new AgentDockDb(env.Paths);
+        db.Migrate();
+        var store = new Store(db);
+        var ws = new Workspace { Name = "C" };
+        ws.Mappings.Add(new Mapping { Alias = "claude-zeta", UpstreamModel = "z-1", Supports1M = true });
+        ws.Mappings.Add(new Mapping { Alias = "claude-alpha", UpstreamModel = "a-1" });
+        store.SaveWorkspace(ws);
+
+        var w2 = store.GetWorkspace(ws.Id)!;
+        Assert.Equal(["claude-zeta", "claude-alpha"], w2.CustomModels.Select(m => m.Alias));
+        Assert.True(w2.CustomModels.First().Supports1M);
+        Assert.Equal("a-1", w2.CustomModels.Last().UpstreamModel);
+        Assert.Equal(3, w2.Mappings.Count(m => !m.IsCustom));
+
+        w2.Mappings.RemoveAll(m => m.Alias == "claude-zeta");
+        store.SaveWorkspace(w2);
+        Assert.Equal(["claude-alpha"], store.GetWorkspace(ws.Id)!.CustomModels.Select(m => m.Alias));
+
+        // The store refuses an id Desktop would hide, and leaves the saved list alone.
+        w2.Mappings.Add(new Mapping { Alias = "kimi-k2", UpstreamModel = "x" });
+        Assert.Throws<ArgumentException>(() => store.SaveWorkspace(w2));
+        Assert.Equal(["claude-alpha"], store.GetWorkspace(ws.Id)!.CustomModels.Select(m => m.Alias));
     }
 
     [Fact]

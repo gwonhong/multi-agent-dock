@@ -128,6 +128,12 @@ public sealed class WorkspacePreparer
             if (slot.Supports1M) m["supports1m"] = true;
             models.Add(m);
         }
+        foreach (var custom in ws.CustomModels)
+        {
+            var m = new JsonObject { ["name"] = custom.Alias, ["labelOverride"] = ModelMapper.Label(ws.Mappings, custom) };
+            if (custom.Supports1M) m["supports1m"] = true;
+            models.Add(m);
+        }
 
         var egress = new JsonArray();
         foreach (var h in ws.EgressHosts.Where(EgressHosts.IsValid).Distinct(StringComparer.OrdinalIgnoreCase)) egress.Add(h);
@@ -293,6 +299,9 @@ public sealed class WorkspacePreparer
 
 public static class EgressHosts
 {
+    /// <summary>New workspaces let the Cowork VM reach any host; narrow it per workspace in the editor.</summary>
+    public static List<string> Default => ["*"];
+
     /// <summary>R20: allowed forms are *, localhost, host[:port], *.host[:port]. Anything else triggers a Desktop banner.</summary>
     public static bool IsValid(string h)
     {

@@ -95,6 +95,7 @@ public sealed class GatewayTests : IAsyncLifetime
         m.First(x => x.Tier == Tier.Sonnet).UpstreamModel = "glm-4.6";
         m.First(x => x.Tier == Tier.Sonnet).Supports1M = sonnet1M;
         m.First(x => x.Tier == Tier.Opus).UpstreamModel = ""; // empty → Sonnet slot
+        m.Add(new Mapping { Tier = null, Alias = "claude-k2", UpstreamModel = "kimi-k2" });
         var p = new Provider { Name = "mock", BaseUrl = "http://upstream/api/anthropic/", AuthScheme = AuthScheme.XApiKey, ApiKey = apiKey, Protocol = protocol };
         p.ExtraHeaders["X-Extra"] = "yes";
         return new WorkspaceRoute(id, Token, m, p);
@@ -170,8 +171,16 @@ public sealed class GatewayTests : IAsyncLifetime
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
         var json = JsonNode.Parse(await (await _client.SendAsync(req)).Content.ReadAsStringAsync())!;
         var ids = json["data"]!.AsArray().Select(d => d!["id"]!.GetValue<string>()).ToList();
-        Assert.Equal(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], ids);
+        Assert.Equal(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-k2"], ids);
         Assert.Equal("Opus → glm-4.6", json["data"]![0]!["display_name"]!.GetValue<string>());
+        Assert.Equal("claude-k2 → kimi-k2", json["data"]![3]!["display_name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Custom_model_routes_to_its_upstream()
+    {
+        await _client.SendAsync(Post("/ws/ws1/v1/messages", new { model = "claude-k2", max_tokens = 1, messages = Array.Empty<object>() }));
+        Assert.Equal("kimi-k2", _up.LastBody!["model"]!.GetValue<string>());
     }
 
     [Fact]

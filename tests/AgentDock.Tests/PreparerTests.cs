@@ -15,6 +15,7 @@ public class PreparerTests
         ws.Slot(Tier.Sonnet).UpstreamModel = "up-s";
         ws.Slot(Tier.Sonnet).Supports1M = true;
         ws.Slot(Tier.Opus).UpstreamModel = "up-o";
+        ws.Mappings.Add(new Mapping { Alias = "claude-k2", UpstreamModel = "kimi-k2", Supports1M = true });
         return ws;
     }
 
@@ -36,11 +37,13 @@ public class PreparerTests
         Assert.Equal(ws.GatewayToken, profile["inferenceGatewayApiKey"]!.GetValue<string>());
         Assert.True(profile["disableDeploymentModeChooser"]!.GetValue<bool>());
         var models = profile["inferenceModels"]!.AsArray();
-        Assert.Equal(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], models.Select(m => m!["name"]!.GetValue<string>()));
+        Assert.Equal(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-k2"], models.Select(m => m!["name"]!.GetValue<string>()));
+        Assert.Equal("claude-k2 → kimi-k2", models[3]!["labelOverride"]!.GetValue<string>());
+        Assert.True(models[3]!["supports1m"]!.GetValue<bool>());
         Assert.Equal("Sonnet → up-s", models[1]!["labelOverride"]!.GetValue<string>());
         Assert.True(models[1]!["supports1m"]!.GetValue<bool>());
         Assert.Null(models[0]!["supports1m"]);
-        Assert.Equal(["127.0.0.1", "localhost"], profile["coworkEgressAllowedHosts"]!.AsArray().Select(h => h!.GetValue<string>()));
+        Assert.Equal(["*"], profile["coworkEgressAllowedHosts"]!.AsArray().Select(h => h!.GetValue<string>()));
 
         Assert.True(Junction.SamePath(env.Paths.RealMicrosoftDir, Junction.GetTarget(Path.Combine(env.Paths.WorkspaceLocal(ws.Id), "Microsoft"))));
         Assert.True(Junction.SamePath(env.Paths.SharedVmBundles, Junction.GetTarget(Path.Combine(ud, "vm_bundles"))));

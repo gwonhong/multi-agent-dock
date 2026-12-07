@@ -53,4 +53,32 @@ public class MappingTests
     [InlineData("Claude-Sonnet", false)]
     [InlineData("foo-bar", false)]
     public void Alias_validation(string alias, bool ok) => Assert.Equal(ok, ModelAliases.Validate(alias) is null);
+
+    [Theory]
+    [InlineData("claude-k2", true)]
+    [InlineData("claude-my-opus", true)]
+    [InlineData("claude-", false)]
+    [InlineData("claude", false)]
+    [InlineData("my-opus", false)]          // tier aliases may skip the prefix, custom models may not
+    [InlineData("sonnet-claude-x", false)]
+    [InlineData("claude-kimi-k2", false)]   // still Desktop's forbidden fragments
+    [InlineData("Claude-K2", false)]
+    public void Custom_alias_must_start_with_claude(string alias, bool ok) => Assert.Equal(ok, ModelAliases.ValidateCustom(alias) is null);
+
+    [Fact]
+    public void Custom_models_resolve_exactly_before_tier_keywords()
+    {
+        var m = Map();
+        m.Add(new Mapping { Alias = "claude-k2", UpstreamModel = "kimi-k2", Supports1M = true });
+        m.Add(new Mapping { Alias = "claude-big-opus", UpstreamModel = "big" });
+        m.Add(new Mapping { Alias = "claude-empty", UpstreamModel = "" });
+
+        Assert.Equal("kimi-k2", ModelMapper.Resolve(m, "claude-k2")!.Upstream);
+        Assert.Equal("strip-1m", ModelMapper.Resolve(m, "claude-k2[1m]")!.Via);
+        Assert.Equal("big", ModelMapper.Resolve(m, "claude-big-opus")!.Upstream);       // not the opus slot
+        Assert.Equal("up-opus", ModelMapper.Resolve(m, "claude-opus-4-1")!.Upstream);
+        Assert.Equal("up-sonnet", ModelMapper.Resolve(m, "claude-empty")!.Upstream);   // empty falls back like slots
+        Assert.Equal("claude-k2 → kimi-k2", ModelMapper.Label(m, m[3]));
+        Assert.Equal("Sonnet → up-sonnet", ModelMapper.Label(m, m[1]));
+    }
 }

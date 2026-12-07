@@ -38,6 +38,18 @@ public static partial class ModelAliases
         return null;
     }
 
+    /// <summary>Custom models have no tier keyword to lean on, so their id always starts with this.</summary>
+    public const string CustomPrefix = "claude-";
+
+    /// <summary><see cref="Validate"/> plus the custom-model rule: the id must start with "claude-" and name something after it.</summary>
+    public static string? ValidateCustom(string alias)
+    {
+        var a = alias?.Trim() ?? "";
+        if (!a.StartsWith(CustomPrefix, StringComparison.Ordinal) || a.Length == CustomPrefix.Length)
+            return $"사용자 정의 모델 ID는 '{CustomPrefix}'로 시작하고 그 뒤에 이름이 있어야 합니다.";
+        return Validate(a);
+    }
+
     public static string StripOneMillion(string model) =>
         model.EndsWith(OneMillionSuffix, StringComparison.OrdinalIgnoreCase) ? model[..^OneMillionSuffix.Length] : model;
 }

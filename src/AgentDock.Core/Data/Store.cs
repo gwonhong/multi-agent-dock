@@ -180,7 +180,7 @@ public sealed class Store
             cmd.Parameters.AddWithValue("$launched", w.LastLaunchedAt is { } l ? Iso(l) : DBNull.Value);
             cmd.ExecuteNonQuery();
         }
-        foreach (var m in w.Mappings)
+        foreach (var m in w.Mappings.Where(m => !m.IsCustom))
         {
             using var cmd = c.CreateCommand();
             cmd.Transaction = tx;
@@ -189,10 +189,33 @@ public sealed class Store
                 ON CONFLICT(workspace_id, tier) DO UPDATE SET alias = excluded.alias, upstream_model = excluded.upstream_model, supports_1m = excluded.supports_1m
                 """;
             cmd.Parameters.AddWithValue("$ws", w.Id);
-            cmd.Parameters.AddWithValue("$tier", m.Tier.ToDb());
+            cmd.Parameters.AddWithValue("$tier", m.Tier!.Value.ToDb());
             cmd.Parameters.AddWithValue("$alias", m.Alias.Trim());
             cmd.Parameters.AddWithValue("$up", m.UpstreamModel.Trim());
             cmd.Parameters.AddWithValue("$m1", m.Supports1M ? 1 : 0);
+            cmd.ExecuteNonQuery();
+        }
+        // Custom models: the list is the truth, so replace it wholesale (removed rows disappear).
+        using (var del = c.CreateCommand())
+        {
+            del.Transaction = tx;
+            del.CommandText = "DELETE FROM custom_models WHERE workspace_id = $ws";
+            del.Parameters.AddWithValue("$ws", w.Id);
+            del.ExecuteNonQuery();
+        }
+        var order = 0;
+        foreach (var m in w.CustomModels)
+        {
+            var alias = m.Alias.Trim();
+            if (ModelAliases.ValidateCustom(alias) is { } bad) throw new ArgumentException($"사용자 정의 모델 '{alias}': {bad}");
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO custom_models (workspace_id, alias, upstream_model, supports_1m, sort_order) VALUES ($ws, $alias, $up, $m1, $order)";
+            cmd.Parameters.AddWithValue("$ws", w.Id);
+            cmd.Parameters.AddWithValue("$alias", alias);
+            cmd.Parameters.AddWithValue("$up", m.UpstreamModel.Trim());
+            cmd.Parameters.AddWithValue("$m1", m.Supports1M ? 1 : 0);
+            cmd.Parameters.AddWithValue("$order", order++);
             cmd.ExecuteNonQuery();
         }
         tx.Commit();
@@ -233,7 +256,7 @@ public sealed class Store
             Env = r["env_json"] is string e
                 ? new Dictionary<string, string>(JsonSerializer.Deserialize(e, CoreJson.Default.DictionaryStringString) ?? [], StringComparer.OrdinalIgnoreCase)
                 : new(StringComparer.OrdinalIgnoreCase),
-            EgressHosts = r["egress_hosts_json"] is string eg ? JsonSerializer.Deserialize(eg, CoreJson.Default.ListString) ?? [] : ["127.0.0.1", "localhost"],
+            EgressHosts = r["egress_hosts_json"] is string eg ? JsonSerializer.Deserialize(eg, CoreJson.Default.ListString) ?? [] : Prep.EgressHosts.Default,
             // Token sealed on another PC/user: empty here, writers regenerate it (it is only a local secret).
             GatewayToken = token ?? "",
             SortOrder = r.GetInt32(r.GetOrdinal("sort_order")),
@@ -255,7 +278,19 @@ public sealed class Store
             list.Add(new Mapping { Tier = EnumText.ParseTier(r.GetString(0)), Alias = r.GetString(1), UpstreamModel = r.GetString(2), Supports1M = r.GetInt32(3) != 0 });
         foreach (var t in Enum.GetValues<Tier>())
             if (list.All(m => m.Tier != t)) list.Add(new Mapping { Tier = t, Alias = ModelAliases.DefaultAlias(t) });
-        return list.OrderBy(m => m.Tier).ToList();
+        list = list.OrderBy(m => m.Tier).ToList();
+        r.Close();
+
+        // The read-only gateway may meet a DB a writer has not migrated to v2 yet.
+        if (Convert.ToInt32(AgentDockDb.Scalar(c, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'custom_models'"), CultureInfo.InvariantCulture) == 0)
+            return list;
+        using var cc = c.CreateCommand();
+        cc.CommandText = "SELECT alias, upstream_model, supports_1m FROM custom_models WHERE workspace_id = $id ORDER BY sort_order, alias";
+        cc.Parameters.AddWithValue("$id", wsId);
+        using var cr = cc.ExecuteReader();
+        while (cr.Read())
+            list.Add(new Mapping { Tier = null, Alias = cr.GetString(0), UpstreamModel = cr.GetString(1), Supports1M = cr.GetInt32(2) != 0 });
+        return list;
     }
 
     // ---------- app settings ----------

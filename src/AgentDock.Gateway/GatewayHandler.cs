@@ -123,14 +123,14 @@ public sealed class GatewayHandler
     {
         ["type"] = "model",
         ["id"] = m.Alias,
-        ["display_name"] = ModelMapper.Label(route.Mappings, m.Tier),
+        ["display_name"] = ModelMapper.Label(route.Mappings, m),
         ["created_at"] = "2026-01-01T00:00:00Z",
     };
 
     private static Task ListModels(HttpContext ctx, WorkspaceRoute route)
     {
         var data = new JsonArray();
-        foreach (var m in route.Mappings.OrderByDescending(m => m.Tier)) data.Add(ModelObject(route, m));
+        foreach (var m in route.Mappings.Where(m => !m.IsCustom).OrderByDescending(m => m.Tier).Concat(route.Mappings.Where(m => m.IsCustom))) data.Add(ModelObject(route, m));
         var body = new JsonObject
         {
             ["data"] = data,

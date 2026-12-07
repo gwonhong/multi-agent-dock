@@ -69,6 +69,10 @@ public sealed class WorkspaceService
             if (x.Alias != y.Alias || x.Supports1M != y.Supports1M) return true;
             if (ModelMapper.EffectiveUpstream(a.Mappings, t) != ModelMapper.EffectiveUpstream(b.Mappings, t)) return true;
         }
+        // Custom models are model-list entries too: any add/remove/rename/label change needs a restart.
+        var ca = a.CustomModels.Select(m => (m.Alias, m.Supports1M, ModelMapper.EffectiveUpstream(a.Mappings, m))).ToList();
+        var cb = b.CustomModels.Select(m => (m.Alias, m.Supports1M, ModelMapper.EffectiveUpstream(b.Mappings, m))).ToList();
+        if (!ca.SequenceEqual(cb)) return true;
         return false;
     }
 
