@@ -42,6 +42,18 @@ Claude Desktop을 **워크스페이스마다 격리된 3P(써드파티 추론) �
 dotnet test tests/AgentDock.Tests
 ```
 
+#### 설치하지 않고 dev 빌드로 앱 실행
+
+```powershell
+dotnet build AgentDock.slnx
+& .\src\AgentDock.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\AgentDock.App.exe
+```
+
+- 앱은 사용자당 하나만 실행됩니다. 설치본이 트레이에서 실행 중이면 dev 빌드는 그 창을 띄우고 바로 종료되므로, 먼저 트레이 메뉴의 "AgentDock 종료"로 설치본을 끄세요. 실행 중인 dev 빌드도 같은 방법으로 꺼야 다시 빌드할 수 있습니다(exe가 잠김).
+- `--background`를 붙이면 로그인 시처럼 창 없이 트레이로만 시작합니다.
+- dev 빌드의 설정 페이지에서 "Windows 로그인 시 시작"을 켜면 dev exe 경로가 등록됩니다. 설치본으로 되돌리려면 설치본에서 다시 켜거나 재설치하세요.
+- 데이터(`~/.agent-dock`)는 설치본과 같이 씁니다. 따로 쓰려면 실행 전에 `$env:AGENTDOCK_HOME`을 다른 폴더로 지정하세요.
+
 버전은 `Directory.Build.props`의 `<Version>`을 따릅니다.
 
 ## 대화 기록은 어디에 저장되고, 무엇이 공유되나
