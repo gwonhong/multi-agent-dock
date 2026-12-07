@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="AgentDock.App.Pages.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer>
+        <StackPanel Padding="28,20,28,28" Spacing="8" MaxWidth="900" HorizontalAlignment="Left">
+            <TextBlock Text="설정" Style="{StaticResource PageTitle}" />
+
+            <TextBlock Text="일반" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+            <Border Style="{StaticResource Card}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Windows 로그인 시 AgentDock 시작" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Name="StartAtLoginHint" Text="창 없이 알림 영역(트레이)에서 시작합니다." Style="{StaticResource Hint}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="StartAtLoginSwitch" Grid.Column="1" OnContent="켬" OffContent="끔" Toggled="StartAtLogin_Toggled" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="창을 닫으면 트레이로 숨기기" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="끄면 닫기 버튼이 AgentDock을 종료하고 트레이 아이콘도 사라집니다. 게이트웨이는 계속 실행됩니다." Style="{StaticResource Hint}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="CloseToTraySwitch" Grid.Column="1" OnContent="켬" OffContent="끔" Toggled="CloseToTray_Toggled" />
+                </Grid>
+            </Border>
+
+            <TextBlock Text="모양" Style="{StaticResource SectionTitle}" Margin="0,16,0,4" />
+            <Border Style="{StaticResource Card}">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="테마" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <RadioButtons x:Name="ThemeChoice" SelectionChanged="Theme_SelectionChanged">
+                        <x:String>Windows 설정 따르기</x:String>
+                        <x:String>라이트</x:String>
+                        <x:String>다크</x:String>
+                    </RadioButtons>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="정보" Style="{StaticResource SectionTitle}" Margin="0,16,0,4" />
+            <Border Style="{StaticResource Card}">
+                <StackPanel Spacing="12">
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="VersionText" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Name="PathsText" Style="{StaticResource Hint}" IsTextSelectionEnabled="True" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="데이터 폴더 열기" Click="OpenData_Click" />
+                        <Button Content="로그 폴더 열기" Click="OpenLogs_Click" />
+                        <Button Content="설치 폴더 열기" Click="OpenInstall_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

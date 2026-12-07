@@ -16,7 +16,6 @@ namespace AgentDock.Host;
 internal static class Installation
 {
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentDock";
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunValue = "AgentDock";
 
     private static string InstallDir => AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
     private static string AppExe => Path.Combine(InstallDir, "AgentDock.App.exe");
@@ -31,9 +30,8 @@ internal static class Installation
     {
         Shortcuts.Write(StartMenuLink, AppExe, "", AppExe, "AgentDock — Claude Desktop 3P 워크스페이스");
 
-        // The app sits in the tray for the whole session: start it (hidden) at sign-in.
-        using (var run = Registry.CurrentUser.CreateSubKey(RunKey))
-            run.SetValue(RunValue, $"\"{AppExe}\" --background");
+        // The app sits in the tray for the whole session: start it (hidden) at sign-in, unless the user turned that off.
+        StartAtLogin.ApplyOnInstall(AppExe);
 
         using var key = Registry.CurrentUser.CreateSubKey(UninstallKey);
         key.SetValue("DisplayName", "AgentDock");
@@ -71,8 +69,7 @@ internal static class Installation
         StopProcessesIn(InstallDir);
 
         try { File.Delete(StartMenuLink); } catch (IOException) { }
-        using (var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true))
-            run?.DeleteValue(RunValue, throwOnMissingValue: false);
+        StartAtLogin.Remove();
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
 
         // This exe lives in the folder, so a detached cmd removes it once we have exited.

@@ -4,6 +4,7 @@ using System.Text.Json;
 using AgentDock.Core;
 using AgentDock.Core.Ipc;
 using AgentDock.Core.Launch;
+using AgentDock.Core.Shell;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -17,7 +18,7 @@ namespace AgentDock.App;
 /// </summary>
 public partial class App : Application
 {
-    public const string BackgroundArg = "--background";
+    public const string BackgroundArg = StartAtLogin.BackgroundArg;
 
     private Mutex? _single;
     private TrayIcon? _tray;
@@ -90,7 +91,7 @@ public partial class App : Application
         SetForegroundWindow(hwnd);
     }
 
-    private void Quit()
+    public void Quit()
     {
         if (Quitting) return;
         Quitting = true;
