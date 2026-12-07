@@ -3,17 +3,27 @@ using System.Runtime.InteropServices;
 namespace AgentDock.App;
 
 /// <summary>
-/// Notification-area icon of the AgentDock app, shown for as long as the app runs (closing the window only hides it).
+/// Notification-area icons of the AgentDock app, shown for as long as the app runs (closing the window only hides it).
 /// Plain Win32 on its own STA thread, so it works whether or not the XAML window exists.
-///   double-click   open the AgentDock window
-///   right-click    status (gateway, running workspaces) · open · log folder · start/stop gateway · quit
-/// The icon comes back by itself when Explorer restarts (TaskbarCreated).
+///   AgentDock icon (uID 1)
+///     double-click   open the AgentDock window
+///     right-click    status (gateway, running workspaces) · running workspaces · open · log folder · gateway · quit
+///   one icon per running workspace (uID 100+), with the workspace icon and its name as tooltip
+///     double-click   bring that workspace's Desktop window to the front
+///     right-click    that workspace (show window, edit) + the AgentDock menu
+/// Icons come back by themselves when Explorer restarts (TaskbarCreated).
 /// Callbacks run on the tray thread: they must not block for long, and must marshal UI work themselves.
 /// </summary>
 internal sealed class TrayIcon : IDisposable
 {
+    /// <summary>A workspace whose Desktop is running.</summary>
+    public sealed record RunningWorkspace(string Id, string Name, string IconPath);
+
     public sealed record Actions(
         Func<IReadOnlyList<string>> Status,
+        Func<IReadOnlyList<RunningWorkspace>> Workspaces,
+        Action<string> ShowWorkspace,
+        Action<string> EditWorkspace,
         Func<bool> GatewayRunning,
         Action OpenApp,
         Action OpenLogs,
@@ -24,7 +34,9 @@ internal sealed class TrayIcon : IDisposable
 
     private const uint WmAppTray = 0x8000 + 1, WmAppQuit = 0x8000 + 2;
     private const uint IdOpen = 1, IdLogs = 2, IdGateway = 3, IdQuit = 4;
-    private const uint TimerId = 1;
+    private const uint TimerId = 1, MainUid = 1, FirstWorkspaceUid = 100;
+    // Menu command ids for workspace items: base + index into the menu's workspace list.
+    private const uint IdShowWsBase = 1000, IdEditWsBase = 2000;
 
     private readonly Actions _actions;
     private readonly Action<string> _log;
@@ -35,6 +47,20 @@ internal sealed class TrayIcon : IDisposable
     private IntPtr _icon;
     private uint _taskbarCreated;
     private bool _added;
+
+    /// <summary>Workspace icons currently in the notification area (tray thread only).</summary>
+    private readonly Dictionary<string, WsIcon> _wsIcons = new(StringComparer.OrdinalIgnoreCase);
+    private uint _nextUid = FirstWorkspaceUid;
+
+    private sealed class WsIcon
+    {
+        public required uint Uid;
+        public required string Name;
+        public required string IconPath;
+        public DateTime IconStamp;
+        public IntPtr Icon;
+        public bool Added;
+    }
 
     private TrayIcon(Actions actions, Action<string> log)
     {
@@ -86,7 +112,8 @@ internal sealed class TrayIcon : IDisposable
             if (large != IntPtr.Zero) DestroyIcon(large);
 
             AddOrUpdate();
-            SetTimer(_hwnd, (UIntPtr)TimerId, 5_000, IntPtr.Zero); // refresh the tooltip; also retries a failed add
+            SyncWorkspaces();
+            SetTimer(_hwnd, (UIntPtr)TimerId, 3_000, IntPtr.Zero); // refresh tooltips and workspace icons; also retries a failed add
         }
         catch (Exception e)
         {
@@ -112,28 +139,38 @@ internal sealed class TrayIcon : IDisposable
             if (msg == _taskbarCreated && _taskbarCreated != 0)
             {
                 _added = false; // Explorer restarted and forgot every icon
+                foreach (var w in _wsIcons.Values) w.Added = false;
                 AddOrUpdate();
+                SyncWorkspaces();
                 return IntPtr.Zero;
             }
             switch (msg)
             {
                 case WmAppTray:
+                {
+                    // NOTIFYICON_VERSION_4: LOWORD(lParam) is the event, HIWORD(lParam) the icon's uID.
+                    var uid = (uint)((lParam.ToInt64() >> 16) & 0xFFFF);
+                    var wsId = uid == MainUid ? null : _wsIcons.FirstOrDefault(p => p.Value.Uid == uid).Key;
                     switch ((uint)(lParam.ToInt64() & 0xFFFF))
                     {
                         case WmContextMenu:
-                            ShowMenu();
+                            ShowMenu(wsId);
                             break;
                         case WmLButtonDblClk:
                         case NinKeySelect:
-                            _actions.OpenApp();
+                            if (wsId is null) _actions.OpenApp();
+                            else _actions.ShowWorkspace(wsId);
                             break;
                     }
                     return IntPtr.Zero;
+                }
                 case WmTimer:
                     AddOrUpdate();
+                    SyncWorkspaces();
                     return IntPtr.Zero;
                 case WmAppQuit:
                     KillTimer(hwnd, (UIntPtr)TimerId);
+                    foreach (var id in _wsIcons.Keys.ToList()) RemoveWorkspace(id);
                     Remove();
                     DestroyWindow(hwnd);
                     return IntPtr.Zero;
@@ -156,7 +193,7 @@ internal sealed class TrayIcon : IDisposable
         {
             cbSize = (uint)Marshal.SizeOf<NotifyIconData>(),
             hWnd = _hwnd,
-            uID = 1,
+            uID = MainUid,
             uFlags = NifMessage | NifIcon | NifTip | NifShowTip,
             uCallbackMessage = WmAppTray,
             hIcon = _icon,
@@ -174,17 +211,111 @@ internal sealed class TrayIcon : IDisposable
     private void Remove()
     {
         if (!_added) return;
-        var data = new NotifyIconData { cbSize = (uint)Marshal.SizeOf<NotifyIconData>(), hWnd = _hwnd, uID = 1, szTip = "", szInfo = "", szInfoTitle = "" };
+        var data = new NotifyIconData { cbSize = (uint)Marshal.SizeOf<NotifyIconData>(), hWnd = _hwnd, uID = MainUid, szTip = "", szInfo = "", szInfoTitle = "" };
         Shell_NotifyIconW(NimDelete, ref data);
         _added = false;
     }
 
-    private void ShowMenu()
+    /// <summary>Adds an icon for each newly running workspace, removes those that stopped, picks up renames and new icons.</summary>
+    private void SyncWorkspaces()
+    {
+        IReadOnlyList<RunningWorkspace> running;
+        try
+        {
+            running = _actions.Workspaces();
+        }
+        catch (Exception e)
+        {
+            _log("tray workspaces: " + e.Message);
+            return;
+        }
+
+        foreach (var id in _wsIcons.Keys.Where(id => !running.Any(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase))).ToList())
+            RemoveWorkspace(id);
+
+        foreach (var r in running)
+        {
+            if (!_wsIcons.TryGetValue(r.Id, out var w))
+                _wsIcons[r.Id] = w = new WsIcon { Uid = _nextUid++, Name = r.Name, IconPath = r.IconPath };
+            var stamp = File.Exists(r.IconPath) ? File.GetLastWriteTimeUtc(r.IconPath) : default;
+            var changed = !w.Added || w.Name != r.Name || w.IconPath != r.IconPath || w.IconStamp != stamp;
+            if (!changed) continue;
+
+            if (w.Icon == IntPtr.Zero || w.IconPath != r.IconPath || w.IconStamp != stamp)
+            {
+                var icon = LoadSmallIcon(r.IconPath);
+                if (icon != IntPtr.Zero || w.Icon == IntPtr.Zero)
+                {
+                    if (w.Icon != IntPtr.Zero && w.Icon != _icon) DestroyIcon(w.Icon);
+                    w.Icon = icon != IntPtr.Zero ? icon : _icon; // no .ico yet: fall back to the AgentDock icon
+                }
+                w.IconStamp = stamp;
+            }
+            w.Name = r.Name;
+            w.IconPath = r.IconPath;
+
+            var tip = r.Name + " — AgentDock";
+            var data = new NotifyIconData
+            {
+                cbSize = (uint)Marshal.SizeOf<NotifyIconData>(),
+                hWnd = _hwnd,
+                uID = w.Uid,
+                uFlags = NifMessage | NifIcon | NifTip | NifShowTip,
+                uCallbackMessage = WmAppTray,
+                hIcon = w.Icon,
+                szTip = tip.Length > 127 ? tip[..127] : tip,
+                szInfo = "",
+                szInfoTitle = "",
+            };
+            if (w.Added && Shell_NotifyIconW(NimModify, ref data)) continue;
+            w.Added = Shell_NotifyIconW(NimAdd, ref data);
+            if (!w.Added) continue;
+            data.uVersion = NotifyIconVersion4;
+            Shell_NotifyIconW(NimSetVersion, ref data);
+        }
+    }
+
+    private void RemoveWorkspace(string id)
+    {
+        if (!_wsIcons.Remove(id, out var w)) return;
+        if (w.Added)
+        {
+            var data = new NotifyIconData { cbSize = (uint)Marshal.SizeOf<NotifyIconData>(), hWnd = _hwnd, uID = w.Uid, szTip = "", szInfo = "", szInfoTitle = "" };
+            Shell_NotifyIconW(NimDelete, ref data);
+        }
+        if (w.Icon != IntPtr.Zero && w.Icon != _icon) DestroyIcon(w.Icon);
+    }
+
+    /// <summary>The notification-area size from a multi-size .ico (zero when the file is missing or unreadable).</summary>
+    private static IntPtr LoadSmallIcon(string path)
+    {
+        if (!File.Exists(path)) return IntPtr.Zero;
+        var size = GetSystemMetricsForDpi(SmCxSmIcon, GetDpiForSystem());
+        return LoadImageW(IntPtr.Zero, path, ImageIcon, size, size, LrLoadFromFile);
+    }
+
+    /// <param name="wsId">The workspace whose icon was clicked; null for the AgentDock icon.</param>
+    private void ShowMenu(string? wsId)
     {
         var menu = CreatePopupMenu();
         try
         {
+            var running = _wsIcons.Select(p => (Id: p.Key, p.Value.Name)).OrderBy(p => p.Name, StringComparer.CurrentCulture).ToList();
+            if (wsId is not null && _wsIcons.TryGetValue(wsId, out var clicked))
+            {
+                var i = running.FindIndex(r => r.Id.Equals(wsId, StringComparison.OrdinalIgnoreCase));
+                AppendMenuW(menu, MfString | MfGrayed, UIntPtr.Zero, clicked.Name);
+                AppendMenuW(menu, MfString, (UIntPtr)(IdShowWsBase + (uint)i), "창 보기");
+                AppendMenuW(menu, MfString, (UIntPtr)(IdEditWsBase + (uint)i), "워크스페이스 편집");
+                SetMenuDefaultItem(menu, IdShowWsBase + (uint)i, 0);
+                AppendMenuW(menu, MfSeparator, UIntPtr.Zero, null);
+            }
             foreach (var line in _actions.Status()) AppendMenuW(menu, MfString | MfGrayed, UIntPtr.Zero, line);
+            if (wsId is null && running.Count > 0)
+            {
+                for (var i = 0; i < running.Count; i++)
+                    AppendMenuW(menu, MfString, (UIntPtr)(IdShowWsBase + (uint)i), running[i].Name + " 창 보기");
+            }
             AppendMenuW(menu, MfSeparator, UIntPtr.Zero, null);
             AppendMenuW(menu, MfString, (UIntPtr)IdOpen, "AgentDock 열기");
             AppendMenuW(menu, MfString, (UIntPtr)IdLogs, "로그 폴더 열기");
@@ -193,14 +324,25 @@ internal sealed class TrayIcon : IDisposable
             AppendMenuW(menu, MfString, (UIntPtr)IdGateway, gatewayRunning ? "게이트웨이 종료" : "게이트웨이 시작");
             AppendMenuW(menu, MfSeparator, UIntPtr.Zero, null);
             AppendMenuW(menu, MfString, (UIntPtr)IdQuit, "AgentDock 종료");
-            SetMenuDefaultItem(menu, IdOpen, 0);
+            if (wsId is null) SetMenuDefaultItem(menu, IdOpen, 0);
 
             GetCursorPos(out var pt);
             SetForegroundWindow(_hwnd); // otherwise the menu does not close when clicking elsewhere
             var cmd = TrackPopupMenuEx(menu, TpmReturnCmd | TpmRightButton | TpmNoNotify, pt.X, pt.Y, _hwnd, IntPtr.Zero);
             PostMessageW(_hwnd, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero);
 
-            switch ((uint)cmd)
+            var c = (uint)cmd;
+            if (c >= IdShowWsBase && c < IdShowWsBase + running.Count)
+            {
+                _actions.ShowWorkspace(running[(int)(c - IdShowWsBase)].Id);
+                return;
+            }
+            if (c >= IdEditWsBase && c < IdEditWsBase + running.Count)
+            {
+                _actions.EditWorkspace(running[(int)(c - IdEditWsBase)].Id);
+                return;
+            }
+            switch (c)
             {
                 case IdOpen:
                     _actions.OpenApp();
@@ -250,6 +392,8 @@ internal sealed class TrayIcon : IDisposable
     private const uint NifMessage = 0x01, NifIcon = 0x02, NifTip = 0x04, NifShowTip = 0x80;
     private const uint MfString = 0x0000, MfGrayed = 0x0001, MfSeparator = 0x0800;
     private const uint TpmRightButton = 0x0002, TpmReturnCmd = 0x0100, TpmNoNotify = 0x0080;
+    private const uint ImageIcon = 1, LrLoadFromFile = 0x0010;
+    private const int SmCxSmIcon = 49;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WndClassEx
@@ -327,6 +471,9 @@ internal sealed class TrayIcon : IDisposable
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point pt);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr LoadImageW(IntPtr inst, string name, uint type, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+    [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? name);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint ExtractIconExW(string file, int index, ref IntPtr large, ref IntPtr small, uint count);

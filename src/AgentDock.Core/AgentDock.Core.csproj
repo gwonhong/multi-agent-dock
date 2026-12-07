@@ -16,4 +16,10 @@
     <InternalsVisibleTo Include="AgentDock.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Copied unchanged from Claude Code's plugin-authoring skill: theme color names come only from it. -->
+    <EmbeddedResource Include="Prep\ThemeMod\make-colors.js" LogicalName="ThemeMod.make-colors.js" />
+    <EmbeddedResource Include="Prep\ThemeMod\make-colors.d.ts" LogicalName="ThemeMod.make-colors.d.ts" />
+  </ItemGroup>
+
 </Project>

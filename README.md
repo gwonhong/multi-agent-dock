@@ -5,6 +5,8 @@ Claude Desktop을 **워크스페이스마다 격리된 3P(써드파티 추론) �
 - 워크스페이스를 만들면 바탕화면·시작 메뉴에 전용 아이콘의 바로가기가 생깁니다.
 - 바로가기(`AgentDock.exe launch --id <id>`)는 워크스페이스 폴더를 준비하고, 게이트웨이를 띄우고, Desktop을 실행합니다.
 - AgentDock 앱은 Windows 로그인 때 알림 영역(트레이)에서 시작하고 계속 실행됩니다. 창의 닫기 버튼은 창만 숨깁니다. 트레이 아이콘을 더블클릭하면 창을 열고, 오른쪽 클릭하면 게이트웨이 상태(포트, 실행 중인 워크스페이스 수), 로그 폴더 열기, 게이트웨이 시작·종료, AgentDock 종료 메뉴가 나옵니다.
+- 워크스페이스 Desktop이 실행 중이면 트레이에 **워크스페이스마다 아이콘이 하나씩** 더 생깁니다(워크스페이스 아이콘, 툴팁은 워크스페이스 이름). 더블클릭하면 그 Desktop 창을 앞으로 가져오고, 오른쪽 클릭하면 창 보기·워크스페이스 편집과 위 메뉴가 나옵니다. Desktop을 끄면 아이콘도 사라집니다.
+- 워크스페이스 Desktop의 Code 탭은 **워크스페이스 색으로 물듭니다**(강조색은 아이콘 색, 배경·글자는 그 색 쪽으로 살짝). 실행할 때마다 워크스페이스 전용 Claude Code mod를 `~/.agent-dock\workspaces\<id>\mods\agentdock-theme\`에 쓰고 `CLAUDE_CODE_PLUGIN_DIRS`로 넘깁니다. Chat·Cowork 화면, 작업 표시줄, 창 아이콘은 바뀌지 않습니다.
 - 설계와 실측 근거는 [PLAN.md](PLAN.md)에 있습니다.
 
 ## 설치
@@ -95,6 +97,7 @@ dotnet build AgentDock.slnx
 - **플러그인까지 완전히 다르게 쓰고 싶을 때** → 완전 격리.
 
 참고:
+- 기본값에서는 실행할 때마다 `~/.claude\settings.json`의 `enabledPlugins`·`extraKnownMarketplaces` 중 **워크스페이스에 아직 없는 항목만** 워크스페이스 `settings.json`에 추가합니다. 워크스페이스에서 끄거나 켠 플러그인은 그 상태가 유지되고, `~/.claude`에서 새로 켠 플러그인은 처음 한 번 따라옵니다. 워크스페이스 쪽 변경은 `~/.claude`로 돌아가지 않습니다.
 - 기본값에서 워크스페이스가 플러그인을 설치·삭제하면 `~/.claude\plugins`가 바뀌어 기본 Desktop에도 반영됩니다. 공유 플러그인은 기본 Desktop에서 관리하는 것을 권장합니다.
 - `settings.json` 초기값(1회 복사 / 새로 시작)과 `CLAUDE.md`(참조 / 1회 복사 / 없음)도 같은 고급 설정에서 고릅니다. 참조는 워크스페이스 `CLAUDE.md`에 `@~/.claude/CLAUDE.md` 한 줄을 두는 방식입니다.
 
@@ -106,5 +109,6 @@ dotnet build AgentDock.slnx
 | `~/.agent-dock\agentdock.db` | 프로바이더, 워크스페이스, 맵핑 (API 키는 DPAPI로 암호화) |
 | `~/.agent-dock\workspaces\<id>\local\Claude-3p\` | 워크스페이스 Desktop userData: Chat·Cowork 대화, Code 세션 목록, 3P 설정 |
 | `~/.agent-dock\workspaces\<id>\claude\` | 격리한 워크스페이스의 `.claude` |
+| `~/.agent-dock\workspaces\<id>\mods\agentdock-theme\` | Code 탭 색 mod (실행할 때마다 다시 씀, 직접 고치지 말 것) |
 | `~/.agent-dock\logs\` | 런처·게이트웨이 로그 |
 | `%LOCALAPPDATA%\Claude-3p\vm_bundles` | Cowork VM 이미지. 모든 워크스페이스가 정션으로 함께 씁니다 |

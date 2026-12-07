@@ -260,7 +260,7 @@ Claude Code는 셀프 호스팅 러너로 사용자 설정을 옮길 때 **세�
 | 모드 (DB `claude_mode`) | 구현 | 세션 | 플러그인·스킬 |
 |---|---|---|---|
 | ① `user` — **`~/.claude` 그대로** | `CLAUDE_CONFIG_DIR`을 설정하지 않는다. 기본 인스턴스와 같은 `~/.claude`, `~/.claude.json`을 쓴다. `<ws>\claude`는 만들지 않는다 | 공유 | 공유 |
-| ② `isolated` — **세션 격리 + 확장 공유 (기본)** | `CLAUDE_CONFIG_DIR=<ws>\claude`. 확장 축의 폴더(`plugins`, `skills`, `commands`, `agents`, `output-styles`, `workflows`, `routines`)를 `~/.claude\…`로 정션하고 `CLAUDE_CODE_PLUGIN_CACHE_DIR=~/.claude\plugins`를 넘긴다(F9: Desktop UI는 정션을, Claude Code는 env를 본다). 실행할 때 `~/.claude\settings.json`의 `enabledPlugins`, `extraKnownMarketplaces`를 워크스페이스 `settings.json`에 병합한다 | 격리 | 공유 |
+| ② `isolated` — **세션 격리 + 확장 공유 (기본)** | `CLAUDE_CONFIG_DIR=<ws>\claude`. 확장 축의 폴더(`plugins`, `skills`, `commands`, `agents`, `output-styles`, `workflows`, `routines`)를 `~/.claude\…`로 정션하고 `CLAUDE_CODE_PLUGIN_CACHE_DIR=~/.claude\plugins`를 넘긴다(F9: Desktop UI는 정션을, Claude Code는 env를 본다). 실행할 때 `~/.claude\settings.json`의 `enabledPlugins`, `extraKnownMarketplaces` 중 워크스페이스에 없는 항목만 워크스페이스 `settings.json`에 추가한다(워크스페이스 값이 이김) | 격리 | 공유 |
 | ③ `isolated-all` — **완전 격리** | `CLAUDE_CONFIG_DIR=<ws>\claude`, 링크 없음 | 격리 | 격리 |
 
 병합 규칙(②): `~/.claude` 쪽에 있는 키는 그 값으로 덮고, 워크스페이스에만 있는 키는 남긴다. 반대 방향(워크스페이스 → `~/.claude`)으로는 쓰지 않는다.

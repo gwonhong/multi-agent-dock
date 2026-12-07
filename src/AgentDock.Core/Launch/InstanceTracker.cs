@@ -16,23 +16,33 @@ public sealed partial class InstanceTracker
     [GeneratedRegex("--user-data-dir=(?:\"([^\"]+)\"|(\\S+))", RegexOptions.IgnoreCase)]
     private static partial Regex UserDataDirArg();
 
-    public HashSet<string> RunningWorkspaceIds()
+    public HashSet<string> RunningWorkspaceIds() => new(RunningInstances().Keys, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Workspace id → the process ids of its Desktop: every child that names the workspace, plus their parents.
+    /// The main process (which owns the windows) is started through the app alias without <c>--user-data-dir</c>,
+    /// so it only appears here as a parent. Empty when WMI is unavailable.
+    /// </summary>
+    public Dictionary<string, HashSet<int>> RunningInstances()
     {
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            using var searcher = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name = 'claude.exe'");
+            using var searcher = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process WHERE Name = 'claude.exe'");
             foreach (var o in searcher.Get())
             {
                 using (o)
                 {
-                    if (o["CommandLine"] is string cmd && WorkspaceIdFromCommandLine(cmd) is { } id) ids.Add(id);
+                    if (o["CommandLine"] is not string cmd || WorkspaceIdFromCommandLine(cmd) is not { } id) continue;
+                    if (!result.TryGetValue(id, out var pids)) result[id] = pids = [];
+                    pids.Add(Convert.ToInt32(o["ProcessId"]));
+                    pids.Add(Convert.ToInt32(o["ParentProcessId"]));
                 }
             }
         }
         catch (ManagementException) { /* WMI unavailable: report nothing rather than fail */ }
         catch (System.Runtime.InteropServices.COMException) { }
-        return ids;
+        return result;
     }
 
     internal string? WorkspaceIdFromCommandLine(string commandLine)

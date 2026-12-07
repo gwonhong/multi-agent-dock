@@ -122,6 +122,43 @@ public class PreparerTests
     }
 
     [Fact]
+    public void Merge_adds_missing_entries_and_keeps_workspace_values()
+    {
+        using var env = new TestEnv();
+        var dir = env.Paths.UserClaudeDir;
+        var userFile = Path.Combine(dir, "settings.json");
+        var wsFile = Path.Combine(dir, "ws-settings.json");
+        File.WriteAllText(userFile, """
+            {
+              "enabledPlugins": { "a@mkt": true, "b@mkt": true, "c@mkt": false },
+              "extraKnownMarketplaces": { "mkt": { "source": { "source": "github", "repo": "x/y" } } },
+              "model": "opus"
+            }
+            """);
+        File.WriteAllText(wsFile, """
+            {
+              "enabledPlugins": { "a@mkt": false, "c@mkt": true },
+              "extraKnownMarketplaces": { "mkt": { "source": { "source": "github", "repo": "mine/fork" } } }
+            }
+            """);
+
+        WorkspacePreparer.MergeSharedSettings(userFile, wsFile);
+        var ws = JsonFile.ReadObject(wsFile)!;
+        Assert.False(ws["enabledPlugins"]!["a@mkt"]!.GetValue<bool>());   // turned off here: stays off
+        Assert.True(ws["enabledPlugins"]!["b@mkt"]!.GetValue<bool>());    // new in ~/.claude: added
+        Assert.True(ws["enabledPlugins"]!["c@mkt"]!.GetValue<bool>());    // turned on here: stays on
+        Assert.Equal("mine/fork", ws["extraKnownMarketplaces"]!["mkt"]!["source"]!["repo"]!.GetValue<string>());
+        Assert.Null(ws["model"]);                                         // other keys are never merged
+
+        // Nothing left to add: the file is not rewritten.
+        var before = File.ReadAllText(wsFile);
+        var stamp = File.GetLastWriteTimeUtc(wsFile);
+        WorkspacePreparer.MergeSharedSettings(userFile, wsFile);
+        Assert.Equal(before, File.ReadAllText(wsFile));
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(wsFile));
+    }
+
+    [Fact]
     public void Mode_isolated_shares_extensions_and_merges_enabledPlugins_one_way()
     {
         using var env = new TestEnv();
@@ -152,7 +189,8 @@ public class PreparerTests
         Assert.Equal("1", settings["env"]!["FOO"]!.GetValue<string>());
         Assert.True(settings["enabledPlugins"]!["a@mkt"]!.GetValue<bool>());
 
-        // Workspace-only plugin survives; user changes win; nothing flows back to ~/.claude.
+        // Workspace-only plugin survives; the workspace's own choice wins over ~/.claude; new user entries are added;
+        // nothing flows back to ~/.claude.
         settings["enabledPlugins"]!["ws-only@mkt"] = true;
         settings["enabledPlugins"]!["a@mkt"] = false;
         settings["model"] = "sonnet";
@@ -163,7 +201,7 @@ public class PreparerTests
 
         prep.Prepare(ws, 15731);
         settings = JsonFile.ReadObject(Path.Combine(cc, "settings.json"))!;
-        Assert.True(settings["enabledPlugins"]!["a@mkt"]!.GetValue<bool>());
+        Assert.False(settings["enabledPlugins"]!["a@mkt"]!.GetValue<bool>());
         Assert.True(settings["enabledPlugins"]!["b@mkt"]!.GetValue<bool>());
         Assert.True(settings["enabledPlugins"]!["ws-only@mkt"]!.GetValue<bool>());
         Assert.Equal("sonnet", settings["model"]!.GetValue<string>());
@@ -236,6 +274,45 @@ public class PreparerTests
         File.WriteAllText(Path.Combine(env.Paths.UserClaudeDir, "settings.json"), """{"env":{"CLAUDE_CODE_SUBAGENT_MODEL":"kimi-k2"}}""");
         Assert.Equal("claude-sonnet-5-5", prep.Prepare(ws, 15731).Env["CLAUDE_CODE_SUBAGENT_MODEL"]);
     }
+
+    [Fact]
+    public void Writes_workspace_theme_mod_and_points_plugin_dirs_at_it()
+    {
+        using var env = new TestEnv();
+        var ws = NewWs(ClaudeMode.Isolated);
+        ws.Icon.Color = "#2563eb";
+        ws.Env["CLAUDE_CODE_PLUGIN_DIRS"] = @"C:\my\mods";
+        var prep = new WorkspacePreparer(env.Paths);
+        var r = prep.Prepare(ws, 15731);
+
+        var dir = WorkspaceThemeMod.Dir(env.Paths, ws.Id);
+        Assert.Equal(dir + Path.PathSeparator + @"C:\my\mods", r.Env["CLAUDE_CODE_PLUGIN_DIRS"]);
+        Assert.Equal(WorkspaceThemeMod.Name, JsonFile.ReadObject(Path.Combine(dir, ".claude-plugin", "plugin.json"))!["name"]!.GetValue<string>());
+        Assert.Equal("./register.ts", JsonFile.ReadObject(Path.Combine(dir, "hooks", "hooks.json"))!["modules"]![0]!.GetValue<string>());
+        Assert.True(new FileInfo(Path.Combine(dir, "hooks", "make-colors.js")).Length > 10_000);
+        Assert.True(File.Exists(Path.Combine(dir, "hooks", "make-colors.d.ts")));
+        var module = File.ReadAllText(Path.Combine(dir, "hooks", "register.ts"));
+        Assert.Contains("\"accent\": \"#2563EB\"", module);
+        Assert.Contains("AgentDock · Test", module);
+        Assert.Contains("$.theme.set({ colors: theme })", module);
+
+        // Unchanged workspace: nothing rewritten (a rewrite would hot-reload a running session).
+        var stamp = File.GetLastWriteTimeUtc(Path.Combine(dir, "hooks", "register.ts"));
+        Thread.Sleep(20);
+        prep.Prepare(ws, 15731);
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(Path.Combine(dir, "hooks", "register.ts")));
+
+        // A new color is picked up.
+        ws.Icon.Color = "#16A34A";
+        prep.Prepare(ws, 15731);
+        Assert.Contains("\"accent\": \"#16A34A\"", File.ReadAllText(Path.Combine(dir, "hooks", "register.ts")));
+    }
+
+    [Theory]
+    [InlineData("#000000", "#FFFFFF", 0.5, "#808080")]
+    [InlineData("#F0EEE6", "#2563EB", 0.0, "#F0EEE6")]
+    [InlineData("#F0EEE6", "#2563EB", 1.0, "#2563EB")]
+    public void Theme_mix(string a, string b, double t, string expected) => Assert.Equal(expected, WorkspaceThemeMod.Mix(a, b, t));
 
     [Fact]
     public void Free_env_skips_reserved_keys()

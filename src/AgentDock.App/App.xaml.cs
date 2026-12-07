@@ -63,8 +63,12 @@ public partial class App : Application
         _ui = DispatcherQueue.GetForCurrentThread();
         ListenForSignals();
         StartGatewayWatch();
+        StartWorkspaceWatch();
         _tray = TrayIcon.TryStart(new TrayIcon.Actions(
             Status: () => _gateway.Lines,
+            Workspaces: () => _running.Workspaces,
+            ShowWorkspace: ShowWorkspaceWindow,
+            EditWorkspace: id => _ui.TryEnqueue(() => EditWorkspace(id)),
             GatewayRunning: () => _gateway.Running,
             OpenApp: () => _ui.TryEnqueue(ShowMainWindow),
             OpenLogs: () => Process.Start(new ProcessStartInfo(AgentDockPaths.Default.LogsDir) { UseShellExecute = true })?.Dispose(),
@@ -89,6 +93,14 @@ public partial class App : Application
         if (IsIconic(hwnd)) ShowWindow(hwnd, SwRestore);
         MainWindow.Activate();
         SetForegroundWindow(hwnd);
+    }
+
+    /// <summary>Opens the AgentDock window on the editor of one workspace.</summary>
+    public void EditWorkspace(string id)
+    {
+        ShowMainWindow();
+        MainWindow!.ShowWorkspaces();
+        MainWindow.Frame.Navigate(typeof(Pages.WorkspaceEditorPage), id);
     }
 
     public void Quit()
@@ -117,6 +129,53 @@ public partial class App : Application
                 _ui.TryEnqueue(ShowMainWindow);
             }
         }) { IsBackground = true, Name = "AgentDock.App signals" }.Start();
+    }
+
+    // ---------------- running workspaces ----------------
+
+    private sealed record RunningState(IReadOnlyList<TrayIcon.RunningWorkspace> Workspaces, Dictionary<string, HashSet<int>> Pids)
+    {
+        public static readonly RunningState None = new([], new Dictionary<string, HashSet<int>>());
+    }
+
+    private volatile RunningState _running = RunningState.None;
+
+    /// <summary>
+    /// Finds running workspace Desktops off the tray thread (WMI takes a moment), for the per-workspace tray icons.
+    /// Process ids are kept as well, to find each workspace's window.
+    /// </summary>
+    private void StartWorkspaceWatch()
+    {
+        new Thread(() =>
+        {
+            while (true)
+            {
+                try
+                {
+                    var pids = Services.Tracker.RunningInstances();
+                    var list = new List<TrayIcon.RunningWorkspace>();
+                    if (pids.Count > 0)
+                    {
+                        foreach (var ws in Services.Store.ListWorkspaces().Where(w => pids.ContainsKey(w.Id)))
+                            list.Add(new TrayIcon.RunningWorkspace(ws.Id, ws.Name, Services.Paths.IconPath(ws.Id)));
+                    }
+                    _running = new RunningState(list, pids);
+                }
+                catch (Exception e)
+                {
+                    Log("workspace watch: " + e.Message);
+                }
+                Thread.Sleep(3000);
+            }
+        }) { IsBackground = true, Name = "AgentDock.App workspace watch" }.Start();
+    }
+
+    /// <summary>Brings the workspace's Desktop window forward (called on the tray thread, which holds the foreground right from the click).</summary>
+    private void ShowWorkspaceWindow(string id)
+    {
+        var pids = _running.Pids.GetValueOrDefault(id);
+        if (pids is null || !DesktopWindows.Activate(pids))
+            Log($"show workspace {id}: no Desktop window found");
     }
 
     // ---------------- gateway ----------------

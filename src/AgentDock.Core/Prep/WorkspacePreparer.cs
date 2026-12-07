@@ -28,7 +28,7 @@ public sealed class WorkspacePreparer
     /// <summary>Extension folders shared with ~/.claude in mode ② (4.2 "확장" axis).</summary>
     public static readonly string[] SharedExtensionDirs = ["plugins", "skills", "commands", "agents", "output-styles", "workflows", "routines"];
 
-    /// <summary>settings.json keys merged one-way ~/.claude → workspace in mode ②.</summary>
+    /// <summary>settings.json keys merged one-way ~/.claude → workspace in mode ② (missing entries only).</summary>
     public static readonly string[] MergedSettingsKeys = ["enabledPlugins", "extraKnownMarketplaces"];
 
     /// <summary>Env keys never taken from the free-form table (4.4).</summary>
@@ -74,6 +74,15 @@ public sealed class WorkspacePreparer
         {
             if (IsReservedEnv(k)) { result.Warnings.Add($"예약된 환경 변수 {k}는 무시했습니다."); continue; }
             result.Env[k] = v;
+        }
+
+        try
+        {
+            WorkspaceThemeMod.AddToEnv(result.Env, WorkspaceThemeMod.Write(_paths, ws));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            result.Warnings.Add("워크스페이스 테마 mod를 쓰지 못했습니다: " + e.Message);
         }
 
         new PluginPathNormalizer(_paths).NormalizeAll();
@@ -250,8 +259,9 @@ public sealed class WorkspacePreparer
     internal const string LegacyReferenceLine = "@~/.claude/CLAUDE.md";
 
     /// <summary>
-    /// One-way merge (②): keys present in ~/.claude overwrite the workspace's, workspace-only keys stay.
-    /// Never written back to ~/.claude.
+    /// One-way merge (②): entries of ~/.claude that the workspace does not have yet are added (a plugin newly
+    /// enabled in ~/.claude shows up here). An entry the workspace already has keeps the workspace's value, so a
+    /// plugin turned off in this workspace stays off. Never written back to ~/.claude.
     /// </summary>
     internal static void MergeSharedSettings(string userSettings, string wsSettings)
     {
@@ -264,7 +274,7 @@ public sealed class WorkspacePreparer
             if (mine[key] is not JsonObject dst) { dst = new JsonObject(); mine[key] = dst; changed = true; }
             foreach (var (k, v) in src)
             {
-                if (JsonNode.DeepEquals(dst[k], v)) continue;
+                if (dst.ContainsKey(k)) continue;
                 dst[k] = v?.DeepClone();
                 changed = true;
             }
