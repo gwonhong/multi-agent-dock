@@ -29,6 +29,8 @@ public partial class App : Application
     {
         InitializeComponent();
         UnhandledException += (_, e) => Log("unhandled: " + e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("unhandled (non-UI thread): " + e.ExceptionObject);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Log($"exit (quitting={Quitting})");
     }
 
     /// <summary>Shared services (DB migrated on first use).</summary>
@@ -107,6 +109,7 @@ public partial class App : Application
     {
         if (Quitting) return;
         Quitting = true;
+        Log("quit: " + Environment.StackTrace.Split('\n').Skip(2).FirstOrDefault()?.Trim());
         _tray?.Dispose();
         _tray = null;
         Exit();
@@ -171,11 +174,27 @@ public partial class App : Application
     }
 
     /// <summary>Brings the workspace's Desktop window forward (called on the tray thread, which holds the foreground right from the click).</summary>
+    /// <remarks>
+    /// A visible window is brought forward directly. A closed one is only hidden by Desktop, and showing it from
+    /// outside leaves Electron out of step (the window then stops answering the tray), so launch the workspace
+    /// again instead: the second instance hands over to the running Desktop, which shows its own window.
+    /// </remarks>
     private void ShowWorkspaceWindow(string id)
     {
         var pids = _running.Pids.GetValueOrDefault(id);
-        if (pids is null || !DesktopWindows.Activate(pids))
-            Log($"show workspace {id}: no Desktop window found");
+        if (pids is not null && DesktopWindows.ActivateVisible(pids)) return;
+        try
+        {
+            var exe = Services.LauncherExe;
+            AllowSetForegroundWindow(AsfwAny); // the click gave us the foreground right; pass it on to Desktop
+            var psi = new ProcessStartInfo(exe, Shortcuts.LaunchArguments(id)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe)! };
+            foreach (var k in psi.Environment.Keys.Where(DesktopLauncher.IsScrubbed).ToList()) psi.Environment.Remove(k);
+            Process.Start(psi)?.Dispose();
+        }
+        catch (Exception e)
+        {
+            Log($"show workspace {id}: " + e.Message);
+        }
     }
 
     // ---------------- gateway ----------------

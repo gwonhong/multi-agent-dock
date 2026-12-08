@@ -11,29 +11,32 @@ public static class DesktopWindows
 {
     private const string ChromeClass = "Chrome_WidgetWin_1";
 
-    /// <summary>Main windows of these processes: visible ones first, then hidden ones (closed to its own tray).</summary>
-    public static List<IntPtr> Find(IReadOnlySet<int> pids)
+    /// <summary>
+    /// Main windows of these processes. Hidden ones are included only on request: closing the Desktop window only
+    /// hides it (same hwnd, title kept), and showing it from outside leaves Electron believing it is still hidden.
+    /// </summary>
+    public static List<IntPtr> Find(IReadOnlySet<int> pids, bool includeHidden = false)
     {
-        var visible = new List<IntPtr>();
-        var hidden = new List<IntPtr>();
+        var found = new List<IntPtr>();
         EnumWindows((h, _) =>
         {
             GetWindowThreadProcessId(h, out var pid);
             if (!pids.Contains((int)pid) || GetWindow(h, GwOwner) != IntPtr.Zero) return true;
             if (ClassOf(h) != ChromeClass || GetWindowTextLengthW(h) == 0) return true;
-            (IsWindowVisible(h) ? visible : hidden).Add(h);
+            if (includeHidden || IsWindowVisible(h)) found.Add(h);
             return true;
         }, IntPtr.Zero);
-        visible.AddRange(hidden);
-        return visible;
+        return found;
     }
 
-    /// <summary>Shows, restores and activates the first main window. False when there is none.</summary>
-    public static bool Activate(IReadOnlySet<int> pids)
+    /// <summary>
+    /// Brings a visible main window to the front (restoring it when minimized). False when every window is hidden
+    /// (closed to Desktop's tray): then only Desktop itself may show it, e.g. by launching the workspace again.
+    /// </summary>
+    public static bool ActivateVisible(IReadOnlySet<int> pids)
     {
         var h = Find(pids).FirstOrDefault();
         if (h == IntPtr.Zero) return false;
-        if (!IsWindowVisible(h)) ShowWindow(h, SwShow);
         if (IsIconic(h)) ShowWindow(h, SwRestore);
         SetForegroundWindow(h);
         return true;
@@ -48,7 +51,7 @@ public static class DesktopWindows
 
     private delegate bool EnumProc(IntPtr h, IntPtr l);
     private const uint GwOwner = 4;
-    private const int SwShow = 5, SwRestore = 9;
+    private const int SwRestore = 9;
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc cb, IntPtr l);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
