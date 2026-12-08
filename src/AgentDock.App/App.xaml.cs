@@ -176,13 +176,15 @@ public partial class App : Application
     /// <summary>Brings the workspace's Desktop window forward (called on the tray thread, which holds the foreground right from the click).</summary>
     /// <remarks>
     /// A visible window is brought forward directly. A closed one is only hidden by Desktop, and showing it from
-    /// outside leaves Electron out of step (the window then stops answering the tray), so launch the workspace
-    /// again instead: the second instance hands over to the running Desktop, which shows its own window.
+    /// outside leaves Electron out of step (the window then stops answering the tray). So click Desktop's own
+    /// tray icon instead (fast), and when that does not work, launch the workspace again: the second instance hands
+    /// over to the running Desktop, which shows its own window (about two seconds).
     /// </remarks>
     private void ShowWorkspaceWindow(string id)
     {
         var pids = _running.Pids.GetValueOrDefault(id);
-        if (pids is not null && DesktopWindows.ActivateVisible(pids)) return;
+        if (pids is not null && (DesktopWindows.ActivateVisible(pids) || DesktopWindows.ShowViaTray(pids))) return;
+        if (pids is not null) Log($"show workspace {id}: tray click did not show a window, launching again");
         try
         {
             var exe = Services.LauncherExe;
