@@ -145,7 +145,8 @@ public partial class App : Application
 
     /// <summary>
     /// Finds running workspace Desktops off the tray thread (WMI takes a moment), for the per-workspace tray icons.
-    /// Process ids are kept as well, to find each workspace's window.
+    /// Process ids are kept as well, to find each workspace's window. Desktop's own tray icon of each workspace is
+    /// taken off the taskbar, since AgentDock shows the workspace's icon in its place.
     /// </summary>
     private void StartWorkspaceWatch()
     {
@@ -160,7 +161,10 @@ public partial class App : Application
                     if (pids.Count > 0)
                     {
                         foreach (var ws in Services.Store.ListWorkspaces().Where(w => pids.ContainsKey(w.Id)))
+                        {
                             list.Add(new TrayIcon.RunningWorkspace(ws.Id, ws.Name, Services.Paths.IconPath(ws.Id)));
+                            if (DesktopWindows.RemoveTrayIcon(pids[ws.Id])) Log($"removed Desktop's tray icon of {ws.Id}");
+                        }
                     }
                     _running = new RunningState(list, pids);
                 }

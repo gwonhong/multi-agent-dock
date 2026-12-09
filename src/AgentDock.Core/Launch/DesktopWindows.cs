@@ -50,14 +50,7 @@ public static class DesktopWindows
     /// </summary>
     public static bool ShowViaTray(IReadOnlySet<int> pids, int timeoutMs = 600)
     {
-        var host = IntPtr.Zero;
-        EnumWindows((h, _) =>
-        {
-            GetWindowThreadProcessId(h, out var pid);
-            if (!pids.Contains((int)pid) || ClassOf(h) != TrayHostClass) return true;
-            host = h;
-            return false;
-        }, IntPtr.Zero);
+        var host = TrayHost(pids);
         if (host == IntPtr.Zero) return false;
 
         GetWindowThreadProcessId(host, out var hostPid);
@@ -79,6 +72,35 @@ public static class DesktopWindows
         return false;
     }
 
+    /// <summary>
+    /// Takes Desktop's own tray icon of these processes off the taskbar, where AgentDock shows the workspace's icon
+    /// instead. Windows keeps tray visibility per executable, so every Desktop (the user's own included) shares one
+    /// setting; removing the icon here hides only the workspace's. Desktop's tray stays enabled, so closing its
+    /// window still only hides it (with the tray disabled in Desktop's settings, closing quits the app), and its
+    /// tray host window still answers <see cref="ShowViaTray"/>. Electron adds the icon again only when Explorer
+    /// restarts, so this is called on every refresh. True when an icon was removed.
+    /// </summary>
+    public static bool RemoveTrayIcon(IReadOnlySet<int> pids)
+    {
+        var host = TrayHost(pids);
+        if (host == IntPtr.Zero) return false;
+        var data = new NotifyIconData { cbSize = Marshal.SizeOf<NotifyIconData>(), hWnd = host, uID = (uint)TrayIconId };
+        return Shell_NotifyIconW(NimDelete, ref data);
+    }
+
+    private static IntPtr TrayHost(IReadOnlySet<int> pids)
+    {
+        var host = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            GetWindowThreadProcessId(h, out var pid);
+            if (!pids.Contains((int)pid) || ClassOf(h) != TrayHostClass) return true;
+            host = h;
+            return false;
+        }, IntPtr.Zero);
+        return host;
+    }
+
     private static string ClassOf(IntPtr h)
     {
         var sb = new StringBuilder(64);
@@ -90,7 +112,26 @@ public static class DesktopWindows
     private const string TrayHostClass = "Electron_NotifyIconHostWindow";
     private const uint TrayCallback = 0x8000 + 1; // WM_APP + 1
     private static readonly IntPtr TrayIconId = 3, WmLButtonDown = 0x201, WmLButtonUp = 0x202;
-    private const uint GwOwner = 4;
+    private const uint GwOwner = 4, NimDelete = 2;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NotifyIconData
+    {
+        public int cbSize;
+        public IntPtr hWnd;
+        public uint uID, uFlags, uCallbackMessage;
+        public IntPtr hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+        public uint dwState, dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string szInfo;
+        public uint uVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string szInfoTitle;
+        public uint dwInfoFlags;
+        public Guid guidItem;
+        public IntPtr hBalloonIcon;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIconW(uint msg, ref NotifyIconData data);
     private const int SwRestore = 9;
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc cb, IntPtr l);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
