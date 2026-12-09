@@ -1,3 +1,4 @@
+using AgentDock.Core.Backup;
 using AgentDock.Core.Data;
 using AgentDock.Core.FileSystem;
 using AgentDock.Core.Ipc;
@@ -125,6 +126,35 @@ public sealed class WorkspaceService
         foreach (var f in new[] { Paths.IconPath(id), PreviewPath(id) }) if (File.Exists(f)) File.Delete(f);
         Shortcuts.DeleteForWorkspace(id);
         NotifyGateway(id);
+    }
+
+    /// <summary>
+    /// Writes a backup .zip of the given workspaces (2.8). With data, running workspaces are refused: Desktop keeps
+    /// its databases open and a copy taken meanwhile may be inconsistent.
+    /// </summary>
+    public ExportResult Export(IReadOnlyList<string> ids, string zipPath, bool includeData, CancellationToken ct = default)
+    {
+        if (includeData)
+        {
+            var running = Tracker.RunningWorkspaceIds();
+            var busy = ids.Where(running.Contains).Select(id => Store.GetWorkspace(id)?.Name ?? id).ToList();
+            if (busy.Count > 0)
+                throw new InvalidOperationException($"실행 중인 워크스페이스는 데이터와 함께 내보낼 수 없습니다: {string.Join(", ", busy)}\nDesktop 창을 먼저 닫거나 '설정만' 내보내세요.");
+        }
+        return WorkspaceArchive.Export(Store, Paths, ids, zipPath, includeData, ct);
+    }
+
+    /// <summary>Imports a backup .zip, then renders icons and tells the gateway about the new workspaces.</summary>
+    public ImportResult Import(string zipPath, IReadOnlyCollection<string>? onlyIds = null, CancellationToken ct = default)
+    {
+        var result = WorkspaceArchive.Import(Store, Paths, zipPath, onlyIds, ct);
+        foreach (var w in result.Workspaces)
+        {
+            try { RenderIcon(w.Workspace); } catch { /* the archived .ico stays; the list re-renders on demand */ }
+            NotifyGateway(w.Workspace.Id);
+        }
+        if (result.ProvidersNeedingKey.Count > 0) GatewayPipe.Send("invalidate-all", 500);
+        return result;
     }
 
     public void SaveProvider(Provider p, bool updateApiKey)

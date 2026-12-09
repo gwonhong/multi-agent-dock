@@ -15,6 +15,18 @@
         <Grid>
             <TextBlock Text="워크스페이스" Style="{StaticResource PageTitle}" />
             <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                <Button Click="Import_Click" ToolTipService.ToolTip="백업 파일(.zip)에서 워크스페이스 가져오기">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <SymbolIcon Symbol="Download" />
+                        <TextBlock Text="가져오기" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="ExportAllButton" Click="ExportAll_Click" ToolTipService.ToolTip="모든 워크스페이스를 .zip 하나로 백업">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <SymbolIcon Symbol="Upload" />
+                        <TextBlock Text="모두 백업" />
+                    </StackPanel>
+                </Button>
                 <Button Click="Refresh_Click" ToolTipService.ToolTip="새로 고침">
                     <SymbolIcon Symbol="Refresh" />
                 </Button>
@@ -27,7 +39,10 @@
             </StackPanel>
         </Grid>
 
-        <InfoBar x:Name="Info" Grid.Row="1" IsOpen="False" />
+        <StackPanel Grid.Row="1" Spacing="6">
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <InfoBar x:Name="Info" IsOpen="False" />
+        </StackPanel>
 
         <Grid Grid.Row="2">
             <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" Visibility="Collapsed">
@@ -85,6 +100,7 @@
                                                 <MenuFlyoutItem Text="시작 메뉴에 바로가기" Icon="Link" Click="ShortcutStart_Click" Tag="{x:Bind}" />
                                                 <MenuFlyoutItem Text="폴더 열기" Icon="OpenLocal" Click="OpenFolder_Click" Tag="{x:Bind}" />
                                                 <MenuFlyoutItem Text="복제" Icon="Copy" Click="Duplicate_Click" Tag="{x:Bind}" />
+                                                <MenuFlyoutItem Text="내보내기 (백업)" Icon="Upload" Click="Export_Click" Tag="{x:Bind}" />
                                                 <MenuFlyoutItem Text="고정 / 고정 해제" Icon="Pin" Click="Pin_Click" Tag="{x:Bind}" />
                                                 <MenuFlyoutItem Text="위로" Icon="Up" Click="MoveUp_Click" Tag="{x:Bind}" />
                                                 <MenuFlyoutSeparator />
