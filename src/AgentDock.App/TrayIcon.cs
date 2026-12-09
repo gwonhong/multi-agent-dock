@@ -323,7 +323,7 @@ internal sealed class TrayIcon : IDisposable
             var gatewayRunning = _actions.GatewayRunning();
             AppendMenuW(menu, MfString, (UIntPtr)IdGateway, gatewayRunning ? "게이트웨이 종료" : "게이트웨이 시작");
             AppendMenuW(menu, MfSeparator, UIntPtr.Zero, null);
-            AppendMenuW(menu, MfString, (UIntPtr)IdQuit, "AgentDock 종료");
+            AppendMenuW(menu, MfString, (UIntPtr)IdQuit, running.Count > 0 ? $"AgentDock 종료 (워크스페이스 {running.Count}개도 종료)" : "AgentDock 종료");
             if (wsId is null) SetMenuDefaultItem(menu, IdOpen, 0);
 
             GetCursorPos(out var pt);

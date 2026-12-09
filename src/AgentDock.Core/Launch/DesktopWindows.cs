@@ -88,6 +88,27 @@ public static class DesktopWindows
         return Shell_NotifyIconW(NimDelete, ref data);
     }
 
+    /// <summary>
+    /// Asks these Desktop processes to quit the way Windows does at sign-out: WM_QUERYENDSESSION and WM_ENDSESSION
+    /// (ENDSESSION_CLOSEAPP) to each Chromium window. Desktop then quits on its own ("Windows session ending
+    /// (close-app) - quitting the app"), saving its state. Closing the window would only hide it.
+    /// </summary>
+    public static void RequestQuit(IReadOnlySet<int> pids)
+    {
+        var windows = new List<IntPtr>();
+        EnumWindows((h, _) =>
+        {
+            GetWindowThreadProcessId(h, out var pid);
+            if (pids.Contains((int)pid) && ClassOf(h).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)) windows.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        foreach (var h in windows)
+        {
+            PostMessageW(h, WmQueryEndSession, IntPtr.Zero, EndSessionCloseApp);
+            PostMessageW(h, WmEndSession, 1, EndSessionCloseApp);
+        }
+    }
+
     private static IntPtr TrayHost(IReadOnlySet<int> pids)
     {
         var host = IntPtr.Zero;
@@ -112,7 +133,8 @@ public static class DesktopWindows
     private const string TrayHostClass = "Electron_NotifyIconHostWindow";
     private const uint TrayCallback = 0x8000 + 1; // WM_APP + 1
     private static readonly IntPtr TrayIconId = 3, WmLButtonDown = 0x201, WmLButtonUp = 0x202;
-    private const uint GwOwner = 4, NimDelete = 2;
+    private const uint GwOwner = 4, NimDelete = 2, WmQueryEndSession = 0x11, WmEndSession = 0x16;
+    private static readonly IntPtr EndSessionCloseApp = 1;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NotifyIconData

@@ -81,7 +81,7 @@ public partial class App : Application
                 _ = GatewayPipe.SendAsync("stop");
                 _gateway = GatewayState.Stopped;
             },
-            Quit: () => _ui.TryEnqueue(Quit)), Log);
+            Quit: () => _ui.TryEnqueue(QuitWithWorkspaces)), Log);
 
         if (!background) ShowMainWindow();
     }
@@ -113,6 +113,38 @@ public partial class App : Application
         _tray?.Dispose();
         _tray = null;
         Exit();
+    }
+
+    /// <summary>
+    /// "AgentDock 종료" from the tray: quits the running workspace Desktops too. Each is asked to quit as at sign-out
+    /// (it saves and exits by itself); one still running after a few seconds is killed. The installer's quit signal
+    /// goes to <see cref="Quit"/> alone, so an update leaves the workspaces running.
+    /// </summary>
+    private void QuitWithWorkspaces()
+    {
+        var running = _running.Pids;
+        if (running.Count > 0)
+        {
+            Log($"quit: closing {running.Count} workspace(s)");
+            foreach (var pids in running.Values) DesktopWindows.RequestQuit(pids);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            foreach (var pid in running.Values.SelectMany(p => p))
+            {
+                try
+                {
+                    using var p = Process.GetProcessById(pid);
+                    var left = deadline - DateTime.UtcNow;
+                    if (left > TimeSpan.Zero && p.WaitForExit(left)) continue;
+                    p.Kill(entireProcessTree: true);
+                    Log($"quit: killed Desktop pid {pid}");
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // already gone
+                }
+            }
+        }
+        Quit();
     }
 
     /// <summary>Waits for "show" (a second launch) and "quit" (installer, uninstaller) on a background thread.</summary>
